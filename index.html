@@ -1,2750 +1,5572 @@
-<!DOCTYPE html>
-<html lang="fa" dir="rtl">
-<head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
-  <meta name="theme-color" content="#09090B" />
-  <meta name="apple-mobile-web-app-capable" content="yes" />
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>قاب لنز دست v4 | ONNX + MediaPipe Studio</title>
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
-  <style>
+&lt;!DOCTYPE html&gt;
+
+&lt;html lang=&quot;fa&quot; dir=&quot;rtl&quot;&gt;
+
+&lt;head&gt;
+
+  &lt;meta charset=&quot;UTF-8&quot; /&gt;
+
+  &lt;meta name=&quot;viewport&quot; content=&quot;width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover&quot; /&gt;
+
+  &lt;meta name=&quot;theme-color&quot; content=&quot;#09090B&quot; /&gt;
+
+  &lt;meta name=&quot;apple-mobile-web-app-capable&quot; content=&quot;yes&quot; /&gt;
+
+  &lt;meta name=&quot;apple-mobile-web-app-status-bar-style&quot; content=&quot;black-translucent&quot; /&gt;
+
+  &lt;title&gt;قاب لنز دست v5 | Real-Time ONNX + MediaPipe&lt;/title&gt;
+
+  &lt;link rel=&quot;preconnect&quot; href=&quot;https://fonts.googleapis.com&quot; /&gt;
+
+  &lt;link rel=&quot;preconnect&quot; href=&quot;https://fonts.gstatic.com&quot; crossorigin /&gt;
+
+  &lt;link href=&quot;https://fonts.googleapis.com/css2?family=Vazirmatn:wght@300;400;500;600;700&amp;display=swap&quot; rel=&quot;stylesheet&quot; /&gt;
+
+  &lt;style&gt;
+
     :root {
+
       --bg: #09090B;
+
       --surface: rgba(12, 12, 15, 0.72);
+
       --surface-solid: #111114;
+
       --surface-hover: rgba(255, 255, 255, 0.08);
+
       --border: rgba(255, 255, 255, 0.12);
+
       --border-strong: rgba(255, 255, 255, 0.24);
+
       --text: #FAFAFA;
+
       --text-muted: #A1A1AA;
+
       --text-dim: #71717A;
+
       --accent: #FFFFFF;
+
       --accent-ink: #09090B;
+
       --danger: #EF4444;
+
       --radius-sm: 10px;
+
       --radius-md: 14px;
+
       --radius-lg: 20px;
+
       --safe-top: env(safe-area-inset-top, 0px);
+
       --safe-bottom: env(safe-area-inset-bottom, 0px);
+
       --safe-left: env(safe-area-inset-left, 0px);
+
       --safe-right: env(safe-area-inset-right, 0px);
+
     }
+
+
 
     *, *::before, *::after {
+
       box-sizing: border-box;
+
       -webkit-tap-highlight-color: transparent;
+
     }
+
+
 
     html, body {
+
       margin: 0;
+
       padding: 0;
+
       width: 100%;
+
       height: 100dvh;
+
       overflow: hidden;
+
       background-color: var(--bg);
+
       color: var(--text);
+
       font-family: "Vazirmatn", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+
       user-select: none;
+
       -webkit-user-select: none;
+
       touch-action: none;
+
     }
+
+
 
     .studio {
+
       position: relative;
+
       width: 100%;
+
       height: 100dvh;
+
       background: var(--bg);
+
       overflow: hidden;
+
     }
+
+
 
     #video {
+
       position: absolute;
+
       width: 1px;
+
       height: 1px;
+
       opacity: 0;
+
       pointer-events: none;
+
     }
+
+
 
     #stage {
+
       position: absolute;
+
       inset: 0;
+
       width: 100%;
+
       height: 100%;
+
       display: block;
+
       cursor: default;
+
       touch-action: none;
+
     }
+
+
 
     #stage.demo-active {
+
       cursor: grab;
+
     }
+
+
 
     #stage.demo-dragging {
+
       cursor: grabbing;
+
     }
+
+
 
     /* Flash overlay on snapshot */
+
     .flash {
+
       position: fixed;
+
       inset: 0;
+
       background: #FFFFFF;
+
       opacity: 0;
+
       pointer-events: none;
+
       z-index: 60;
+
       transition: opacity 120ms ease-out;
+
     }
+
+
 
     .flash.active {
+
       opacity: 0.85;
+
       transition: none;
+
     }
+
+
 
     /* Subtle top bar */
+
     .top-bar {
+
       position: fixed;
+
       top: 0;
+
       left: 0;
+
       right: 0;
+
       z-index: 30;
+
       display: flex;
+
       align-items: center;
+
       justify-content: space-between;
+
       padding: calc(12px + var(--safe-top)) calc(14px + var(--safe-right)) 12px calc(14px + var(--safe-left));
+
       pointer-events: none;
+
       opacity: 0;
+
       transform: translateY(-6px);
+
       transition: opacity 220ms ease, transform 220ms ease;
+
     }
+
+
 
     .top-bar.visible {
+
       opacity: 1;
+
       transform: translateY(0);
+
     }
+
+
 
     .status-pill, .icon-btn, .rec-pill {
+
       pointer-events: auto;
+
       display: inline-flex;
+
       align-items: center;
+
       gap: 8px;
+
       height: 36px;
+
       background: var(--surface);
+
       border: 1px solid var(--border);
+
       backdrop-filter: blur(18px);
+
       -webkit-backdrop-filter: blur(18px);
+
       color: var(--text);
+
       border-radius: 999px;
+
       font-size: 12px;
+
       font-weight: 500;
+
       letter-spacing: 0;
+
     }
+
+
 
     .status-pill {
+
       padding: 0 13px;
+
       font-variant-numeric: tabular-nums;
+
       direction: rtl;
+
     }
+
+
 
     .status-dot {
+
       width: 6px;
+
       height: 6px;
+
       border-radius: 50%;
+
       background: var(--text-dim);
+
       flex-shrink: 0;
+
       transition: background-color 180ms ease;
+
     }
+
+
 
     .status-dot.tracking {
+
       background: #FFFFFF;
+
     }
+
+
 
     .status-dot.demo {
+
       background: #A1A1AA;
+
     }
+
+
 
     .status-sep {
+
       width: 1px;
+
       height: 12px;
+
       background: var(--border);
+
     }
+
+
 
     .top-actions {
+
       display: flex;
+
       align-items: center;
+
       gap: 8px;
+
     }
+
+
 
     .rec-pill {
+
       display: none;
+
       padding: 0 12px;
+
       font-variant-numeric: tabular-nums;
+
       border-color: rgba(239, 68, 68, 0.45);
+
       color: #FCA5A5;
+
     }
+
+
 
     .rec-pill.active {
+
       display: inline-flex;
+
     }
+
+
 
     .rec-dot {
+
       width: 7px;
+
       height: 7px;
+
       border-radius: 50%;
+
       background: var(--danger);
+
       animation: recPulse 1.1s ease-in-out infinite;
+
     }
+
+
 
     @keyframes recPulse {
+
       0%, 100% { opacity: 1; }
+
       50% { opacity: 0.3; }
+
     }
+
+
 
     .icon-btn {
+
       width: 36px;
+
       height: 36px;
+
       padding: 0;
+
       justify-content: center;
+
       cursor: pointer;
+
       transition: background-color 160ms ease, border-color 160ms ease, transform 120ms ease;
+
     }
+
+
 
     .icon-btn:hover {
+
       background: var(--surface-hover);
+
       border-color: var(--border-strong);
+
     }
+
+
 
     .icon-btn:active {
+
       transform: scale(0.95);
+
     }
+
+
 
     .icon-btn.active {
+
       background: var(--text);
+
       color: var(--accent-ink);
+
       border-color: var(--text);
+
     }
+
+
 
     .icon-btn:disabled {
+
       opacity: 0.35;
+
       cursor: not-allowed;
+
     }
+
+
 
     .icon {
+
       width: 17px;
+
       height: 17px;
+
       fill: none;
+
       stroke: currentColor;
+
       stroke-width: 1.5;
+
       stroke-linecap: round;
+
       stroke-linejoin: round;
+
       flex-shrink: 0;
+
     }
+
+
 
     /* Demo mode subtle helper hint */
+
     .demo-banner {
+
       position: fixed;
+
       top: calc(58px + var(--safe-top));
+
       left: 50%;
+
       transform: translateX(-50%);
+
       z-index: 25;
+
       padding: 5px 12px;
+
       background: var(--surface);
+
       border: 1px solid var(--border);
+
       backdrop-filter: blur(14px);
+
       -webkit-backdrop-filter: blur(14px);
+
       border-radius: 999px;
+
       font-size: 11px;
+
       color: var(--text-muted);
+
       white-space: nowrap;
+
       opacity: 0;
+
       pointer-events: none;
+
       transition: opacity 200ms ease;
+
     }
+
+
 
     .demo-banner.visible {
+
       opacity: 1;
+
     }
+
+
 
     /* Collapsible settings sheet */
+
     .settings-panel {
+
       position: fixed;
+
       bottom: calc(134px + var(--safe-bottom));
+
       left: 50%;
+
       transform: translateX(-50%) translateY(10px);
+
       width: min(360px, calc(100vw - 28px));
+
       background: rgba(12, 12, 15, 0.86);
+
       border: 1px solid var(--border);
+
       backdrop-filter: blur(22px);
+
       -webkit-backdrop-filter: blur(22px);
+
       border-radius: var(--radius-md);
+
       padding: 14px 16px;
+
       z-index: 35;
+
       opacity: 0;
+
       pointer-events: none;
+
       transition: opacity 180ms ease, transform 180ms ease;
+
     }
+
+
 
     .settings-panel.open {
+
       opacity: 1;
+
       pointer-events: auto;
+
       transform: translateX(-50%) translateY(0);
+
     }
+
+
 
     .settings-head {
+
       display: flex;
+
       align-items: center;
+
       justify-content: space-between;
+
       margin-bottom: 12px;
+
       padding-bottom: 10px;
+
       border-bottom: 1px solid var(--border);
+
       font-size: 12px;
+
       font-weight: 600;
+
       color: var(--text);
+
     }
+
+
 
     .control-row {
+
       display: flex;
+
       flex-direction: column;
+
       gap: 7px;
+
       margin-bottom: 13px;
+
     }
+
+
 
     .control-row:last-child {
+
       margin-bottom: 0;
+
     }
+
+
 
     .control-label {
+
       display: flex;
+
       align-items: center;
+
       justify-content: space-between;
+
       font-size: 12px;
+
       color: var(--text-muted);
+
     }
+
+
 
     .control-val {
+
       color: var(--text);
+
       font-variant-numeric: tabular-nums;
+
       font-size: 11px;
+
     }
+
+
 
     input[type="range"] {
+
       -webkit-appearance: none;
+
       appearance: none;
+
       width: 100%;
+
       height: 2px;
+
       background: rgba(255, 255, 255, 0.22);
+
       border-radius: 999px;
+
       outline: none;
+
       cursor: pointer;
+
     }
+
+
 
     input[type="range"]::-webkit-slider-thumb {
+
       -webkit-appearance: none;
+
       appearance: none;
+
       width: 14px;
+
       height: 14px;
+
       border-radius: 50%;
+
       background: #FFFFFF;
+
       border: 1px solid rgba(0, 0, 0, 0.25);
+
       cursor: pointer;
+
     }
+
+
 
     input[type="range"]::-moz-range-thumb {
+
       width: 14px;
+
       height: 14px;
+
       border-radius: 50%;
+
       background: #FFFFFF;
+
       border: 1px solid rgba(0, 0, 0, 0.25);
+
       cursor: pointer;
+
     }
+
+
 
     .seg-group-2 {
+
       display: grid;
+
       grid-template-columns: repeat(2, 1fr);
+
       gap: 4px;
+
       padding: 3px;
+
       background: rgba(255, 255, 255, 0.06);
+
       border: 1px solid var(--border);
+
       border-radius: 10px;
+
     }
+
+
 
     .seg-group {
+
       display: grid;
+
       grid-template-columns: repeat(3, 1fr);
+
       gap: 4px;
+
       padding: 3px;
+
       background: rgba(255, 255, 255, 0.06);
+
       border: 1px solid var(--border);
+
       border-radius: 10px;
+
     }
+
+
 
     .seg-btn {
+
       appearance: none;
+
       border: none;
+
       background: transparent;
+
       color: var(--text-muted);
+
       font-family: inherit;
+
       font-size: 11px;
+
       font-weight: 500;
+
       padding: 6px 4px;
+
       border-radius: 7px;
+
       cursor: pointer;
+
       white-space: nowrap;
+
       transition: background-color 150ms ease, color 150ms ease;
+
     }
+
+
 
     .seg-btn:hover {
+
       color: var(--text);
+
     }
+
+
 
     .seg-btn.active {
+
       background: #FFFFFF;
+
       color: #09090B;
+
       font-weight: 600;
+
     }
+
+
 
     .toggle-row {
+
       display: flex;
+
       align-items: center;
+
       justify-content: space-between;
+
       padding: 6px 0;
+
       font-size: 12px;
+
       color: var(--text-muted);
+
       cursor: pointer;
+
     }
+
+
 
     .switch {
+
       position: relative;
+
       width: 36px;
+
       height: 20px;
+
       background: rgba(255, 255, 255, 0.14);
+
       border: 1px solid var(--border);
+
       border-radius: 999px;
+
       transition: background-color 180ms ease, border-color 180ms ease;
+
       flex-shrink: 0;
+
     }
+
+
 
     .switch::after {
+
       content: "";
+
       position: absolute;
+
       top: 2px;
+
       right: 2px;
+
       width: 14px;
+
       height: 14px;
+
       border-radius: 50%;
+
       background: var(--text-muted);
+
       transition: transform 180ms ease, background-color 180ms ease;
+
     }
+
+
 
     .switch.on {
+
       background: #FFFFFF;
+
       border-color: #FFFFFF;
+
     }
+
+
 
     .switch.on::after {
+
       transform: translateX(-16px);
+
       background: #09090B;
+
     }
+
+
 
     /* Bottom translucent control dock */
+
     .bottom-dock {
+
       position: fixed;
+
       bottom: 0;
+
       left: 0;
+
       right: 0;
+
       z-index: 30;
+
       display: flex;
+
       flex-direction: column;
+
       align-items: center;
+
       gap: 10px;
+
       padding: 0 calc(12px + var(--safe-right)) calc(14px + var(--safe-bottom)) calc(12px + var(--safe-left));
+
       pointer-events: none;
+
       opacity: 0;
+
       transform: translateY(10px);
+
       transition: opacity 220ms ease, transform 220ms ease;
+
     }
+
+
 
     .bottom-dock.visible {
+
       opacity: 1;
+
       transform: translateY(0);
+
     }
+
+
 
     .filter-strip {
+
       pointer-events: auto;
+
       display: flex;
+
       align-items: center;
+
       gap: 6px;
+
       max-width: min(620px, calc(100vw - 24px));
+
       padding: 5px;
+
       background: var(--surface);
+
       border: 1px solid var(--border);
+
       backdrop-filter: blur(20px);
+
       -webkit-backdrop-filter: blur(20px);
+
       border-radius: 999px;
+
       overflow-x: auto;
+
       scrollbar-width: none;
+
       -ms-overflow-style: none;
+
     }
+
+
 
     .filter-strip::-webkit-scrollbar {
+
       display: none;
+
     }
+
+
 
     .filter-chip {
+
       appearance: none;
+
       border: 1px solid transparent;
+
       background: transparent;
+
       color: var(--text-muted);
+
       font-family: inherit;
+
       font-size: 12px;
+
       font-weight: 500;
+
       padding: 6px 13px;
+
       border-radius: 999px;
+
       white-space: nowrap;
+
       cursor: pointer;
+
       transition: background-color 160ms ease, color 160ms ease, border-color 160ms ease;
+
       flex-shrink: 0;
+
     }
+
+
 
     .filter-chip:hover {
+
       color: var(--text);
+
       background: var(--surface-hover);
+
     }
+
+
 
     .filter-chip.active {
+
       background: #FFFFFF;
+
       color: #09090B;
+
       border-color: #FFFFFF;
+
       font-weight: 600;
+
     }
+
+
 
     .dock-actions {
+
       pointer-events: auto;
+
       display: flex;
+
       align-items: center;
+
       justify-content: center;
+
       gap: 16px;
+
       padding: 6px 14px;
+
       background: var(--surface);
+
       border: 1px solid var(--border);
+
       backdrop-filter: blur(20px);
+
       -webkit-backdrop-filter: blur(20px);
+
       border-radius: 999px;
+
     }
+
+
 
     .dock-btn {
+
       width: 40px;
+
       height: 40px;
+
       border-radius: 50%;
+
       border: 1px solid transparent;
+
       background: transparent;
+
       color: var(--text);
+
       display: inline-flex;
+
       align-items: center;
+
       justify-content: center;
+
       cursor: pointer;
+
       transition: background-color 160ms ease, border-color 160ms ease, transform 120ms ease;
+
     }
+
+
 
     .dock-btn:hover {
+
       background: var(--surface-hover);
+
       border-color: var(--border);
+
     }
+
+
 
     .dock-btn:active {
+
       transform: scale(0.93);
+
     }
+
+
 
     .dock-btn.active {
+
       background: #FFFFFF;
+
       color: #09090B;
+
     }
+
+
 
     .dock-btn.recording {
+
       border-color: rgba(239, 68, 68, 0.7);
+
       background: rgba(239, 68, 68, 0.16);
+
       color: #FCA5A5;
+
     }
+
+
 
     .shutter-btn {
+
       width: 52px;
+
       height: 52px;
+
       border-radius: 50%;
+
       border: 1.5px solid rgba(255, 255, 255, 0.9);
+
       background: transparent;
+
       padding: 4px;
+
       cursor: pointer;
+
       display: inline-flex;
+
       align-items: center;
+
       justify-content: center;
+
       transition: transform 120ms ease;
+
     }
+
+
 
     .shutter-btn:active {
+
       transform: scale(0.92);
+
     }
+
+
 
     .shutter-core {
+
       width: 100%;
+
       height: 100%;
+
       border-radius: 50%;
+
       background: #FFFFFF;
+
       transition: opacity 120ms ease;
+
     }
+
+
 
     .shutter-btn:hover .shutter-core {
+
       opacity: 0.88;
+
     }
+
+
 
     /* Start Screen Overlay */
+
     .start-overlay {
+
       position: fixed;
+
       inset: 0;
+
       z-index: 50;
+
       display: flex;
+
       align-items: center;
+
       justify-content: center;
+
       padding: 24px;
+
       background: #09090B;
+
       transition: opacity 280ms ease, visibility 280ms ease;
+
     }
+
+
 
     .start-overlay.hidden {
+
       opacity: 0;
+
       visibility: hidden;
+
       pointer-events: none;
+
     }
+
+
 
     .start-card {
+
       width: min(400px, 100%);
+
       display: flex;
+
       flex-direction: column;
+
       align-items: center;
+
       text-align: center;
+
       padding: 36px 28px;
+
       background: #0D0D10;
+
       border: 1px solid var(--border);
+
       border-radius: var(--radius-lg);
+
     }
+
+
 
     .brand-mark {
+
       width: 48px;
+
       height: 48px;
+
       border: 1px solid var(--border-strong);
+
       border-radius: 12px;
+
       display: flex;
+
       align-items: center;
+
       justify-content: center;
+
       margin-bottom: 20px;
+
       color: var(--text);
+
     }
+
+
 
     .start-title {
+
       margin: 0 0 8px 0;
+
       font-size: 20px;
+
       font-weight: 600;
+
       letter-spacing: -0.01em;
+
       color: var(--text);
+
     }
+
+
 
     .start-subtitle {
+
       margin: 0 0 26px 0;
+
       font-size: 13px;
+
       line-height: 1.75;
+
       color: var(--text-muted);
+
       max-width: 310px;
+
     }
+
+
 
     .btn-primary, .btn-secondary {
+
       width: 100%;
+
       height: 44px;
+
       border-radius: var(--radius-sm);
+
       font-family: inherit;
+
       font-size: 13px;
+
       font-weight: 600;
+
       display: inline-flex;
+
       align-items: center;
+
       justify-content: center;
+
       gap: 8px;
+
       cursor: pointer;
+
       transition: background-color 160ms ease, border-color 160ms ease, transform 120ms ease;
+
     }
+
+
 
     .btn-primary {
+
       background: #FFFFFF;
+
       color: #09090B;
+
       border: 1px solid #FFFFFF;
+
       margin-bottom: 10px;
+
     }
+
+
 
     .btn-primary:hover {
+
       background: #E4E4E7;
+
     }
+
+
 
     .btn-primary:active {
+
       transform: scale(0.985);
+
     }
+
+
 
     .btn-primary:disabled {
+
       opacity: 0.55;
+
       cursor: wait;
+
     }
+
+
 
     .btn-secondary {
+
       background: transparent;
+
       color: var(--text-muted);
+
       border: 1px solid var(--border);
+
     }
+
+
 
     .btn-secondary:hover {
+
       background: var(--surface-hover);
+
       border-color: var(--border-strong);
+
       color: var(--text);
+
     }
+
+
 
     .btn-secondary:active {
+
       transform: scale(0.985);
+
     }
+
+
 
     /* Progress bar & error notice */
+
     .progress-wrap {
+
       width: 100%;
+
       margin-top: 18px;
+
       display: none;
+
       flex-direction: column;
+
       gap: 8px;
+
       text-align: right;
+
     }
+
+
 
     .progress-wrap.visible {
+
       display: flex;
+
     }
+
+
 
     .progress-text {
+
       font-size: 11px;
+
       color: var(--text-muted);
+
       display: flex;
+
       justify-content: space-between;
+
       font-variant-numeric: tabular-nums;
+
     }
+
+
 
     .progress-track {
+
       width: 100%;
+
       height: 2px;
+
       background: rgba(255, 255, 255, 0.12);
+
       border-radius: 999px;
+
       overflow: hidden;
+
     }
+
+
 
     .progress-fill {
+
       width: 0%;
+
       height: 100%;
+
       background: #FFFFFF;
+
       transition: width 240ms ease;
+
     }
+
+
 
     .error-box {
+
       width: 100%;
+
       margin-top: 16px;
+
       padding: 10px 12px;
+
       border: 1px solid rgba(239, 68, 68, 0.35);
+
       background: rgba(239, 68, 68, 0.08);
+
       border-radius: var(--radius-sm);
+
       font-size: 12px;
+
       line-height: 1.65;
+
       color: #FCA5A5;
+
       text-align: right;
+
       display: none;
+
     }
+
+
 
     .error-box.visible {
+
       display: block;
+
     }
+
+
 
     /* Toast */
+
     .toast {
+
       position: fixed;
+
       top: calc(58px + var(--safe-top));
+
       left: 50%;
+
       transform: translateX(-50%) translateY(-6px);
+
       z-index: 70;
+
       padding: 7px 14px;
+
       background: rgba(20, 20, 24, 0.92);
+
       border: 1px solid var(--border-strong);
+
       border-radius: 999px;
+
       font-size: 12px;
+
       color: var(--text);
+
       white-space: nowrap;
+
       opacity: 0;
+
       pointer-events: none;
+
       transition: opacity 180ms ease, transform 180ms ease;
+
     }
+
+
 
     .toast.visible {
+
       opacity: 1;
+
       transform: translateX(-50%) translateY(0);
+
     }
+
+
 
     @media (max-width: 480px) {
+
       .start-card {
+
         padding: 30px 20px;
+
       }
+
       .filter-chip {
+
         padding: 6px 11px;
+
         font-size: 11.5px;
+
       }
+
       .dock-actions {
+
         gap: 12px;
+
       }
+
     }
-  </style>
-</head>
-<body>
-  <div class="studio">
-    <video id="video" playsinline autoplay muted></video>
-    <canvas id="stage"></canvas>
-    <div id="flash" class="flash"></div>
-    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  &lt;/style&gt;
+
+&lt;/head&gt;
+
+&lt;body&gt;
+
+  &lt;div class=&quot;studio&quot;&gt;
+
+    &lt;video id=&quot;video&quot; playsinline autoplay muted&gt;&lt;/video&gt;
+
+    &lt;canvas id=&quot;stage&quot;&gt;&lt;/canvas&gt;
+
+    &lt;div id=&quot;flash&quot; class=&quot;flash&quot;&gt;&lt;/div&gt;
+
+    &lt;div id=&quot;toast&quot; class=&quot;toast&quot; role=&quot;status&quot; aria-live=&quot;polite&quot;&gt;&lt;/div&gt;
+
+
 
     <!-- Top monochrome readout & camera controls -->
+
     <header id="topBar" class="top-bar">
+
       <div class="status-pill" id="statusPill">
+
         <span class="status-dot" id="statusDot"></span>
+
         <span id="handStatus">0 دست</span>
+
         <span class="status-sep"></span>
+
         <span id="fpsStatus">0 FPS</span>
+
         <span class="status-sep"></span>
-        <span id="engineBadge" style="color:var(--text-muted);font-size:11px;">ONNX</span>
+
+        <button id="engineBadge" type="button" title="تغییر سریع موتور تشخیص" style="appearance:none;border:none;background:rgba(255,255,255,0.12);color:#FAFAFA;font-family:inherit;font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;cursor:pointer;line-height:1.4;">ONNX</button>
+
       </div>
+
+
 
       <div class="top-actions">
+
         <div id="recPill" class="rec-pill">
+
           <span class="rec-dot"></span>
+
           <span id="recTimer">00:00</span>
+
         </div>
 
+
+
         <button id="flipBtn" class="icon-btn" type="button" title="تغییر دوربین" aria-label="تغییر دوربین">
+
           <svg class="icon" viewBox="0 0 24 24">
+
             <path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8" />
+
             <path d="M3 3v5h5" />
+
             <path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16" />
+
             <path d="M16 16h5v5" />
+
           </svg>
+
         </button>
 
+
+
         <button id="homeBtn" class="icon-btn" type="button" title="بازگشت به منو" aria-label="بازگشت به منو">
+
           <svg class="icon" viewBox="0 0 24 24">
+
             <line x1="18" y1="6" x2="6" y2="18" />
+
             <line x1="6" y1="6" x2="18" y2="18" />
+
           </svg>
+
         </button>
+
       </div>
+
     </header>
+
+
 
     <div id="demoBanner" class="demo-banner">حالت آزمایشی فعال است — گوشه‌های قاب را بکشید</div>
 
+
+
     <!-- Collapsible settings panel -->
+
     <section id="settingsPanel" class="settings-panel" aria-label="تنظیمات قاب">
+
       <div class="settings-head">
+
         <span>تنظیمات لنز و قاب</span>
+
         <button id="closeSettingsBtn" class="icon-btn" style="width:26px;height:26px;border:none;background:transparent;" type="button" aria-label="بستن تنظیمات">
+
           <svg class="icon" style="width:14px;height:14px;" viewBox="0 0 24 24">
+
             <line x1="18" y1="6" x2="6" y2="18" />
+
             <line x1="6" y1="6" x2="18" y2="18" />
+
           </svg>
+
         </button>
+
       </div>
 
+
+
       <div class="control-row">
+
         <div class="control-label">
+
           <span>موتور تشخیص</span>
+
           <span class="control-val" id="engineVal">best.onnx</span>
+
         </div>
+
         <div class="seg-group-2" id="engineGroup" role="radiogroup" aria-label="موتور تشخیص دست">
+
           <button class="seg-btn active" data-engine="onnx" role="radio" aria-checked="true" type="button">مدل اختصاصی</button>
+
           <button class="seg-btn" data-engine="mediapipe" role="radio" aria-checked="false" type="button">MediaPipe</button>
+
         </div>
+
       </div>
 
+
+
       <div class="control-row">
+
         <div class="control-label">
+
           <span>حساسیت تشخیص</span>
+
           <span class="control-val" id="sensitivityVal">0.30</span>
+
         </div>
+
         <div class="seg-group" id="sensitivityGroup" role="radiogroup" aria-label="حساسیت تشخیص دست">
+
           <button class="seg-btn" data-sens="0.2" role="radio" aria-checked="false" type="button">خیلی حساس</button>
+
           <button class="seg-btn active" data-sens="0.3" role="radio" aria-checked="true" type="button">حساس</button>
+
           <button class="seg-btn" data-sens="0.45" role="radio" aria-checked="false" type="button">متعادل</button>
+
         </div>
+
       </div>
 
+
+
       <div class="control-row">
+
         <div class="control-label">
+
           <span>شدت افکت / اندازه پیکسل</span>
+
           <span class="control-val" id="intensityVal">70%</span>
+
         </div>
+
         <input id="intensitySlider" type="range" min="15" max="100" step="1" value="70" />
+
       </div>
 
+
+
       <div class="control-row">
+
         <div class="control-label">
+
           <span>ضخامت کادر قاب</span>
+
           <span class="control-val" id="strokeVal">1.5px</span>
+
         </div>
+
         <input id="strokeSlider" type="range" min="0.5" max="4" step="0.5" value="1.5" />
+
       </div>
+
+
 
       <div class="control-row" style="gap:2px;">
+
+        <div class="toggle-row" id="toggleSmoothRow" role="switch" aria-checked="false" tabindex="0">
+
+          <span>نرم‌سازی حرکت</span>
+
+          <span class="switch" id="toggleSmoothSwitch"></span>
+
+        </div>
+
         <div class="toggle-row" id="toggleTurboRow" role="switch" aria-checked="true" tabindex="0">
+
           <span>حالت سریع (Turbo)</span>
+
           <span class="switch on" id="toggleTurboSwitch"></span>
+
         </div>
+
         <div class="toggle-row" id="toggleFocusRow" role="switch" aria-checked="false" tabindex="0">
+
           <span>تیره‌کردن اطراف قاب</span>
+
           <span class="switch" id="toggleFocusSwitch"></span>
+
         </div>
+
         <div class="toggle-row" id="toggleBlurRow" role="switch" aria-checked="false" tabindex="0">
+
           <span>محوکردن پس‌زمینه (کاهش سرعت)</span>
+
           <span class="switch" id="toggleBlurSwitch"></span>
+
         </div>
+
         <div class="toggle-row" id="toggleBorderRow" role="switch" aria-checked="true" tabindex="0">
+
           <span>نمایش کادر و نشانگر گوشه‌ها</span>
+
           <span class="switch on" id="toggleBorderSwitch"></span>
+
         </div>
+
         <div class="toggle-row" id="toggleSkeletonRow" role="switch" aria-checked="false" tabindex="0">
+
           <span>نمایش ۲۱ نقطه دست</span>
+
           <span class="switch" id="toggleSkeletonSwitch"></span>
+
         </div>
+
       </div>
+
     </section>
 
+
+
     <!-- Bottom floating dock -->
+
     <nav id="bottomDock" class="bottom-dock" aria-label="ابزارهای دوربین و فیلتر">
+
       <div class="filter-strip" id="filterStrip" role="tablist" aria-label="حالت‌های فیلتر">
+
         <button class="filter-chip active" data-filter="invert" role="tab" aria-selected="true" type="button">نگاتیو</button>
+
         <button class="filter-chip" data-filter="thermal" role="tab" aria-selected="false" type="button">حرارتی</button>
+
         <button class="filter-chip" data-filter="cyber" role="tab" aria-selected="false" type="button">سایبر</button>
+
         <button class="filter-chip" data-filter="mosaic" role="tab" aria-selected="false" type="button">پیکسل</button>
+
         <button class="filter-chip" data-filter="edges" role="tab" aria-selected="false" type="button">لبه نئون</button>
+
         <button class="filter-chip" data-filter="glitch" role="tab" aria-selected="false" type="button">گلیچ</button>
+
         <button class="filter-chip" data-filter="mono" role="tab" aria-selected="false" type="button">سیاه‌سفید</button>
+
       </div>
+
+
 
       <div class="dock-actions">
+
         <button id="settingsBtn" class="dock-btn" type="button" title="تنظیمات" aria-label="تنظیمات">
+
           <svg class="icon" viewBox="0 0 24 24">
+
             <line x1="4" y1="7" x2="20" y2="7" />
+
             <line x1="4" y1="12" x2="20" y2="12" />
+
             <line x1="4" y1="17" x2="20" y2="17" />
+
             <circle cx="9" cy="7" r="2" fill="#09090B" />
+
             <circle cx="15" cy="12" r="2" fill="#09090B" />
+
             <circle cx="11" cy="17" r="2" fill="#09090B" />
+
           </svg>
+
         </button>
+
+
 
         <button id="snapBtn" class="shutter-btn" type="button" title="ثبت عکس" aria-label="ثبت عکس">
+
           <span class="shutter-core"></span>
+
         </button>
+
+
 
         <button id="recordBtn" class="dock-btn" type="button" title="ضبط ویدیوی کوتاه" aria-label="ضبط ویدیوی کوتاه">
+
           <svg id="recordIcon" class="icon" viewBox="0 0 24 24">
+
             <circle cx="12" cy="12" r="8" />
+
             <circle cx="12" cy="12" r="3" fill="currentColor" stroke="none" />
+
           </svg>
+
         </button>
+
       </div>
+
     </nav>
 
+
+
     <!-- Start screen overlay -->
+
     <div id="startOverlay" class="start-overlay">
+
       <div class="start-card">
+
         <div class="brand-mark" aria-hidden="true">
+
           <svg class="icon" style="width:22px;height:22px;" viewBox="0 0 24 24">
+
             <path d="M4 9V6a2 2 0 0 1 2-2h3" />
+
             <path d="M15 4h3a2 2 0 0 1 2 2v3" />
+
             <path d="M20 15v3a2 2 0 0 1-2 2h-3" />
+
             <path d="M9 20H6a2 2 0 0 1-2-2v-3" />
+
             <polygon points="8,9 16,15 16,9 8,15" />
+
           </svg>
+
         </div>
+
         <h1 class="start-title">قاب لنز دست</h1>
+
         <p class="start-subtitle">انگشت شست و اشاره هر دو دست را بالا بیاورید تا قاب زنده ساخته شود</p>
 
+
+
         <button id="startCamBtn" class="btn-primary" type="button">
+
           <svg class="icon" viewBox="0 0 24 24">
+
             <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
+
             <circle cx="12" cy="13" r="4" />
+
           </svg>
+
           <span>فعال‌سازی دوربین</span>
+
         </button>
+
+
 
         <button id="startDemoBtn" class="btn-secondary" type="button">
+
           <svg class="icon" viewBox="0 0 24 24">
+
             <rect x="3" y="3" width="18" height="18" rx="2" />
+
             <circle cx="9" cy="9" r="1.5" />
+
             <circle cx="15" cy="9" r="1.5" />
+
             <circle cx="9" cy="15" r="1.5" />
+
             <circle cx="15" cy="15" r="1.5" />
+
           </svg>
+
           <span>حالت آزمایشی بدون دوربین</span>
+
         </button>
+
+
 
         <div id="progressWrap" class="progress-wrap">
+
           <div class="progress-text">
+
             <span id="progressLabel">در حال بارگذاری مدل ردیابی...</span>
+
             <span id="progressPct">0%</span>
+
           </div>
+
           <div class="progress-track">
+
             <div id="progressFill" class="progress-fill"></div>
+
           </div>
+
         </div>
 
+
+
         <div id="errorBox" class="error-box" role="alert"></div>
+
         <button id="fallbackMpBtn" class="btn-secondary" style="display:none;margin-top:10px;" type="button">
+
           <span>اجرا با MediaPipe (جایگزین)</span>
+
         </button>
+
       </div>
+
     </div>
-  </div>
 
-  <script>
+  &lt;/div&gt;
+
+
+
+  &lt;script&gt;
+
     (function () {
-      "use strict";
 
-      const ORT_SCRIPT_URL = "https://cdn.jsdelivr.net/npm/onnxruntime-web/dist/ort.min.js";
-      const ORT_WASM_PATHS = "https://cdn.jsdelivr.net/npm/onnxruntime-web/dist/";
-      const ONNX_MODEL_URL = "./best.onnx";
+      &quot;use strict&quot;;
+
+
+
+      const ORT_SCRIPT_URL = &quot;https://cdn.jsdelivr.net/npm/onnxruntime-web/dist/ort.min.js&quot;;
+
+      const ORT_WASM_PATHS = &quot;https://cdn.jsdelivr.net/npm/onnxruntime-web/dist/&quot;;
+
+      const ONNX_MODEL_URL = &quot;./best.onnx&quot;;
+
       const ONNX_INPUT_SIZE = 320;
+
       const HAND_BONES = [
+
         [0,1],[1,2],[2,3],[3,4],
+
         [0,5],[5,6],[6,7],[7,8],
+
         [5,9],[9,10],[10,11],[11,12],
+
         [9,13],[13,14],[14,15],[15,16],
+
         [13,17],[17,18],[18,19],[19,20],
+
         [0,17]
+
       ];
-      const MEDIAPIPE_MODULE_URL = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs";
-      const MEDIAPIPE_WASM_URL = "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm";
-      const HAND_MODEL_URL = "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task";
+
+      const MEDIAPIPE_MODULE_URL = &quot;https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/vision_bundle.mjs&quot;;
+
+      const MEDIAPIPE_WASM_URL = &quot;https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.14/wasm&quot;;
+
+      const HAND_MODEL_URL = &quot;https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmarker/float16/1/hand_landmarker.task&quot;;
+
+
 
       // DOM elements
-      const video = document.getElementById("video");
-      const stage = document.getElementById("stage");
-      const ctx = stage.getContext("2d", { alpha: false });
-      const flash = document.getElementById("flash");
-      const toast = document.getElementById("toast");
 
-      const startOverlay = document.getElementById("startOverlay");
-      const startCamBtn = document.getElementById("startCamBtn");
-      const startDemoBtn = document.getElementById("startDemoBtn");
-      const progressWrap = document.getElementById("progressWrap");
-      const progressLabel = document.getElementById("progressLabel");
-      const progressPct = document.getElementById("progressPct");
-      const progressFill = document.getElementById("progressFill");
-      const errorBox = document.getElementById("errorBox");
+      const video = document.getElementById(&quot;video&quot;);
 
-      const topBar = document.getElementById("topBar");
-      const bottomDock = document.getElementById("bottomDock");
-      const demoBanner = document.getElementById("demoBanner");
-      const statusDot = document.getElementById("statusDot");
-      const handStatus = document.getElementById("handStatus");
-      const fpsStatus = document.getElementById("fpsStatus");
-      const recPill = document.getElementById("recPill");
-      const recTimer = document.getElementById("recTimer");
+      const stage = document.getElementById(&quot;stage&quot;);
 
-      const flipBtn = document.getElementById("flipBtn");
-      const homeBtn = document.getElementById("homeBtn");
-      const filterStrip = document.getElementById("filterStrip");
-      const settingsBtn = document.getElementById("settingsBtn");
-      const closeSettingsBtn = document.getElementById("closeSettingsBtn");
-      const settingsPanel = document.getElementById("settingsPanel");
-      const snapBtn = document.getElementById("snapBtn");
-      const recordBtn = document.getElementById("recordBtn");
-      const recordIcon = document.getElementById("recordIcon");
+      const ctx = stage.getContext(&quot;2d&quot;, { alpha: false });
 
-      const engineGroup = document.getElementById("engineGroup");
-      const engineVal = document.getElementById("engineVal");
-      const engineBadge = document.getElementById("engineBadge");
-      const fallbackMpBtn = document.getElementById("fallbackMpBtn");
-      const toggleSkeletonRow = document.getElementById("toggleSkeletonRow");
-      const toggleSkeletonSwitch = document.getElementById("toggleSkeletonSwitch");
-      const sensitivityGroup = document.getElementById("sensitivityGroup");
-      const sensitivityVal = document.getElementById("sensitivityVal");
-      const intensitySlider = document.getElementById("intensitySlider");
-      const intensityVal = document.getElementById("intensityVal");
-      const strokeSlider = document.getElementById("strokeSlider");
-      const strokeVal = document.getElementById("strokeVal");
-      const toggleTurboRow = document.getElementById("toggleTurboRow");
-      const toggleTurboSwitch = document.getElementById("toggleTurboSwitch");
-      const toggleFocusRow = document.getElementById("toggleFocusRow");
-      const toggleFocusSwitch = document.getElementById("toggleFocusSwitch");
-      const toggleBlurRow = document.getElementById("toggleBlurRow");
-      const toggleBlurSwitch = document.getElementById("toggleBlurSwitch");
-      const toggleBorderRow = document.getElementById("toggleBorderRow");
-      const toggleBorderSwitch = document.getElementById("toggleBorderSwitch");
+      const flash = document.getElementById(&quot;flash&quot;);
+
+      const toast = document.getElementById(&quot;toast&quot;);
+
+
+
+      const startOverlay = document.getElementById(&quot;startOverlay&quot;);
+
+      const startCamBtn = document.getElementById(&quot;startCamBtn&quot;);
+
+      const startDemoBtn = document.getElementById(&quot;startDemoBtn&quot;);
+
+      const progressWrap = document.getElementById(&quot;progressWrap&quot;);
+
+      const progressLabel = document.getElementById(&quot;progressLabel&quot;);
+
+      const progressPct = document.getElementById(&quot;progressPct&quot;);
+
+      const progressFill = document.getElementById(&quot;progressFill&quot;);
+
+      const errorBox = document.getElementById(&quot;errorBox&quot;);
+
+
+
+      const topBar = document.getElementById(&quot;topBar&quot;);
+
+      const bottomDock = document.getElementById(&quot;bottomDock&quot;);
+
+      const demoBanner = document.getElementById(&quot;demoBanner&quot;);
+
+      const statusDot = document.getElementById(&quot;statusDot&quot;);
+
+      const handStatus = document.getElementById(&quot;handStatus&quot;);
+
+      const fpsStatus = document.getElementById(&quot;fpsStatus&quot;);
+
+      const recPill = document.getElementById(&quot;recPill&quot;);
+
+      const recTimer = document.getElementById(&quot;recTimer&quot;);
+
+
+
+      const flipBtn = document.getElementById(&quot;flipBtn&quot;);
+
+      const homeBtn = document.getElementById(&quot;homeBtn&quot;);
+
+      const filterStrip = document.getElementById(&quot;filterStrip&quot;);
+
+      const settingsBtn = document.getElementById(&quot;settingsBtn&quot;);
+
+      const closeSettingsBtn = document.getElementById(&quot;closeSettingsBtn&quot;);
+
+      const settingsPanel = document.getElementById(&quot;settingsPanel&quot;);
+
+      const snapBtn = document.getElementById(&quot;snapBtn&quot;);
+
+      const recordBtn = document.getElementById(&quot;recordBtn&quot;);
+
+      const recordIcon = document.getElementById(&quot;recordIcon&quot;);
+
+
+
+      const engineGroup = document.getElementById(&quot;engineGroup&quot;);
+
+      const engineVal = document.getElementById(&quot;engineVal&quot;);
+
+      const engineBadge = document.getElementById(&quot;engineBadge&quot;);
+
+      const fallbackMpBtn = document.getElementById(&quot;fallbackMpBtn&quot;);
+
+      const toggleSkeletonRow = document.getElementById(&quot;toggleSkeletonRow&quot;);
+
+      const toggleSkeletonSwitch = document.getElementById(&quot;toggleSkeletonSwitch&quot;);
+
+      const sensitivityGroup = document.getElementById(&quot;sensitivityGroup&quot;);
+
+      const sensitivityVal = document.getElementById(&quot;sensitivityVal&quot;);
+
+      const intensitySlider = document.getElementById(&quot;intensitySlider&quot;);
+
+      const intensityVal = document.getElementById(&quot;intensityVal&quot;);
+
+      const strokeSlider = document.getElementById(&quot;strokeSlider&quot;);
+
+      const strokeVal = document.getElementById(&quot;strokeVal&quot;);
+
+      const toggleSmoothRow = document.getElementById(&quot;toggleSmoothRow&quot;);
+
+      const toggleSmoothSwitch = document.getElementById(&quot;toggleSmoothSwitch&quot;);
+
+      const toggleTurboRow = document.getElementById(&quot;toggleTurboRow&quot;);
+
+      const toggleTurboSwitch = document.getElementById(&quot;toggleTurboSwitch&quot;);
+
+      const toggleFocusRow = document.getElementById(&quot;toggleFocusRow&quot;);
+
+      const toggleFocusSwitch = document.getElementById(&quot;toggleFocusSwitch&quot;);
+
+      const toggleBlurRow = document.getElementById(&quot;toggleBlurRow&quot;);
+
+      const toggleBlurSwitch = document.getElementById(&quot;toggleBlurSwitch&quot;);
+
+      const toggleBorderRow = document.getElementById(&quot;toggleBorderRow&quot;);
+
+      const toggleBorderSwitch = document.getElementById(&quot;toggleBorderSwitch&quot;);
+
+
 
       // Offscreen canvases for fast pixel manipulation and background blur
-      const srcCanvas = document.createElement("canvas");
-      const srcCtx = srcCanvas.getContext("2d", { alpha: false });
-      const fxCanvas = document.createElement("canvas");
-      const fxCtx = fxCanvas.getContext("2d", { willReadFrequently: true });
-      const workCanvas = document.createElement("canvas");
-      const workCtx = workCanvas.getContext("2d", { willReadFrequently: true });
-      const blurCanvas = document.createElement("canvas");
-      const blurCtx = blurCanvas.getContext("2d", { alpha: false });
+
+      const srcCanvas = document.createElement(&quot;canvas&quot;);
+
+      const srcCtx = srcCanvas.getContext(&quot;2d&quot;, { alpha: false });
+
+      const fxCanvas = document.createElement(&quot;canvas&quot;);
+
+      const fxCtx = fxCanvas.getContext(&quot;2d&quot;, { willReadFrequently: true });
+
+      const workCanvas = document.createElement(&quot;canvas&quot;);
+
+      const workCtx = workCanvas.getContext(&quot;2d&quot;, { willReadFrequently: true });
+
+      const blurCanvas = document.createElement(&quot;canvas&quot;);
+
+      const blurCtx = blurCanvas.getContext(&quot;2d&quot;, { alpha: false });
+
       // Tiny offscreen canvas for fast mobile MediaPipe hand detection (320x180)
-      const detectCanvas = document.createElement("canvas");
+
+      const detectCanvas = document.createElement(&quot;canvas&quot;);
+
       detectCanvas.width = 320;
+
       detectCanvas.height = 180;
-      const detectCtx = detectCanvas.getContext("2d", { alpha: false });
-      // Reusable 320x320 letterbox canvas & NCHW Float32 buffer for YOLO11n-pose ONNX (zero GC)
-      const onnxCanvas = document.createElement("canvas");
+
+      const detectCtx = detectCanvas.getContext(&quot;2d&quot;, { alpha: false });
+
+      // Reusable 320x320 letterbox canvas &amp; NCHW Float32 buffer for YOLO11n-pose ONNX (zero GC)
+
+      const onnxCanvas = document.createElement(&quot;canvas&quot;);
+
       onnxCanvas.width = ONNX_INPUT_SIZE;
+
       onnxCanvas.height = ONNX_INPUT_SIZE;
-      const onnxCtx = onnxCanvas.getContext("2d", { willReadFrequently: true, alpha: false });
+
+      const onnxCtx = onnxCanvas.getContext(&quot;2d&quot;, { willReadFrequently: true, alpha: false });
+
       const onnxInputBuf = new Float32Array(3 * ONNX_INPUT_SIZE * ONNX_INPUT_SIZE);
+
       // Feature-detect GPU-accelerated ctx.filter (Safari 18+, Chrome, Edge, Firefox)
+
       const supportsCtxFilter = (function () {
+
         try {
-          const test = document.createElement("canvas").getContext("2d");
-          test.filter = "invert(1)";
-          return test.filter === "invert(1)";
+
+          const test = document.createElement(&quot;canvas&quot;).getContext(&quot;2d&quot;);
+
+          test.filter = &quot;invert(1)&quot;;
+
+          return test.filter === &quot;invert(1)&quot;;
+
         } catch (_) {
+
           return false;
+
         }
+
       })();
-      const isMobileDevice = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || "") || Math.min(screen.width || 0, screen.height || 0) < 768;
+
+      const isMobileDevice = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent || &quot;&quot;) || Math.min(screen.width || 0, screen.height || 0) &lt; 768;
+
       // Reusable typed arrays for zero per-frame GC allocations
+
       let glitchCopyBuf = new Uint8ClampedArray(0);
+
       let grayBuf = new Float32Array(0);
 
+
+
       // State
+
       const state = {
-        mode: "idle", // "idle" | "camera" | "demo"
-        engine: "onnx", // "onnx" | "mediapipe"
+
+        mode: &quot;idle&quot;, // &quot;idle&quot; | &quot;camera&quot; | &quot;demo&quot;
+
+        engine: &quot;onnx&quot;, // &quot;onnx&quot; | &quot;mediapipe&quot;
+
         showSkeleton: false,
-        facingMode: "user",
-        filter: "invert",
+
+        facingMode: &quot;user&quot;,
+
+        filter: &quot;invert&quot;,
+
         intensity: 0.70,
+
         strokeWidth: 1.5,
+
+        smoothing: false,
+
         turbo: true,
+
         focusOutside: false,
+
         blurOutside: false,
+
         showBorder: true,
+
         running: false,
+
         handCount: 0,
+
         fps: 0,
-        delegate: "GPU",
+
+        delegate: &quot;GPU&quot;,
+
         sensitivity: 0.30
+
       };
 
-      const HAND_GRACE_MS = 350;
+
+
+      const HAND_GRACE_MS = 450;
+
       let handLandmarker = null;
+
       let onnxSession = null;
+
       let onnxBusy = false;
+
       let ortLoadPromise = null;
+
       let latestRawHands = [];
+
       let mediaStream = null;
+
       let rafId = 0;
+
       let lastVideoTime = -1;
+
       let lastDetectTs = 0;
+
       let frameCounter = 0;
+
       let targetQuad = null;
+
       let fpsFrames = 0;
-      // Persistent left/right hand slots for X-proximity matching & 350ms grace persistence
+
+      // Persistent left/right hand slots for X-proximity matching &amp; 350ms grace persistence
+
       let handSlots = [null, null];
+
       let fpsLastTs = performance.now();
+
       let toastTimer = 0;
 
+
+
       // Smoothed corner points in normalized [0..1] screen coords
+
       // Order: [leftIndex, leftThumb, rightThumb, rightIndex]
+
       let smoothQuad = null;
+
       let smoothSingle = null;
+
       let demoCorners = [
+
         { x: 0.24, y: 0.28 },
+
         { x: 0.30, y: 0.66 },
+
         { x: 0.70, y: 0.66 },
+
         { x: 0.76, y: 0.28 }
+
       ];
+
       let draggingCornerIdx = -1;
+
       let demoPhase = 0;
 
+
+
       // MediaRecorder state
+
       let mediaRecorder = null;
+
       let recordedChunks = [];
+
       let recStartTime = 0;
+
       let recInterval = 0;
 
+
+
       // Reusable viewport metrics
+
       let viewW = 1;
+
       let viewH = 1;
+
       let dpr = 1;
 
+
+
       // Precomputed 256-entry LUT for Thermal heatmap
-      // Stops: dark violet -> deep blue -> cyan/green -> yellow -> bright red -> white
+
+      // Stops: dark violet -&gt; deep blue -&gt; cyan/green -&gt; yellow -&gt; bright red -&gt; white
+
       const THERMAL_LUT = new Uint8Array(256 * 3);
+
       (function buildThermalLUT() {
+
         const stops = [
+
           { t: 0.00, c: [14, 6, 48] },
+
           { t: 0.22, c: [64, 18, 168] },
+
           { t: 0.42, c: [0, 148, 255] },
+
           { t: 0.60, c: [20, 232, 130] },
+
           { t: 0.78, c: [255, 224, 34] },
+
           { t: 0.92, c: [255, 58, 30] },
+
           { t: 1.00, c: [255, 245, 232] }
+
         ];
-        for (let i = 0; i < 256; i++) {
+
+        for (let i = 0; i &lt; 256; i++) {
+
           const v = i / 255;
+
           let a = stops[0];
+
           let b = stops[stops.length - 1];
-          for (let s = 0; s < stops.length - 1; s++) {
-            if (v >= stops[s].t && v <= stops[s + 1].t) {
+
+          for (let s = 0; s &lt; stops.length - 1; s++) {
+
+            if (v &gt;= stops[s].t &amp;&amp; v &lt;= stops[s + 1].t) {
+
               a = stops[s];
+
               b = stops[s + 1];
+
               break;
+
             }
+
           }
+
           const span = b.t - a.t || 1;
+
           const k = (v - a.t) / span;
+
           THERMAL_LUT[i * 3] = Math.round(a.c[0] + (b.c[0] - a.c[0]) * k);
+
           THERMAL_LUT[i * 3 + 1] = Math.round(a.c[1] + (b.c[1] - a.c[1]) * k);
+
           THERMAL_LUT[i * 3 + 2] = Math.round(a.c[2] + (b.c[2] - a.c[2]) * k);
+
         }
+
       })();
 
-      // Precomputed 256-entry LUT for Cyber duotone (deep indigo -> electric magenta -> cyan)
+
+
+      // Precomputed 256-entry LUT for Cyber duotone (deep indigo -&gt; electric magenta -&gt; cyan)
+
       const CYBER_LUT = new Uint8Array(256 * 3);
+
       (function buildCyberLUT() {
+
         const stops = [
+
           { t: 0.00, c: [10, 8, 28] },
+
           { t: 0.35, c: [195, 20, 148] },
+
           { t: 0.70, c: [16, 220, 242] },
+
           { t: 1.00, c: [232, 255, 255] }
+
         ];
-        for (let i = 0; i < 256; i++) {
+
+        for (let i = 0; i &lt; 256; i++) {
+
           const v = i / 255;
+
           let a = stops[0];
+
           let b = stops[stops.length - 1];
-          for (let s = 0; s < stops.length - 1; s++) {
-            if (v >= stops[s].t && v <= stops[s + 1].t) {
+
+          for (let s = 0; s &lt; stops.length - 1; s++) {
+
+            if (v &gt;= stops[s].t &amp;&amp; v &lt;= stops[s + 1].t) {
+
               a = stops[s];
+
               b = stops[s + 1];
+
               break;
+
             }
+
           }
+
           const k = (v - a.t) / (b.t - a.t || 1);
+
           CYBER_LUT[i * 3] = Math.round(a.c[0] + (b.c[0] - a.c[0]) * k);
+
           CYBER_LUT[i * 3 + 1] = Math.round(a.c[1] + (b.c[1] - a.c[1]) * k);
+
           CYBER_LUT[i * 3 + 2] = Math.round(a.c[2] + (b.c[2] - a.c[2]) * k);
+
         }
+
       })();
+
+
 
       // Helpers
+
       function showToast(msg) {
+
         toast.textContent = msg;
-        toast.classList.add("visible");
+
+        toast.classList.add(&quot;visible&quot;);
+
         clearTimeout(toastTimer);
-        toastTimer = setTimeout(() => toast.classList.remove("visible"), 2200);
+
+        toastTimer = setTimeout(() =&gt; toast.classList.remove(&quot;visible&quot;), 2200);
+
       }
+
+
 
       function setError(msg) {
+
         if (!msg) {
-          errorBox.classList.remove("visible");
-          errorBox.textContent = "";
+
+          errorBox.classList.remove(&quot;visible&quot;);
+
+          errorBox.textContent = &quot;&quot;;
+
           return;
+
         }
+
         errorBox.textContent = msg;
-        errorBox.classList.add("visible");
+
+        errorBox.classList.add(&quot;visible&quot;);
+
       }
+
+
 
       function setProgress(label, pct) {
+
         if (label === null) {
-          progressWrap.classList.remove("visible");
+
+          progressWrap.classList.remove(&quot;visible&quot;);
+
           return;
+
         }
-        progressWrap.classList.add("visible");
+
+        progressWrap.classList.add(&quot;visible&quot;);
+
         progressLabel.textContent = label;
-        progressPct.textContent = Math.round(pct) + "%";
-        progressFill.style.width = Math.max(0, Math.min(100, pct)) + "%";
+
+        progressPct.textContent = Math.round(pct) + &quot;%&quot;;
+
+        progressFill.style.width = Math.max(0, Math.min(100, pct)) + &quot;%&quot;;
+
       }
+
+
 
       function resizeCanvas() {
+
         const rawDpr = window.devicePixelRatio || 1;
+
         if (state.turbo) {
+
           dpr = isMobileDevice ? 1 : Math.min(rawDpr, 1.25);
+
         } else {
+
           dpr = Math.min(rawDpr, 2);
+
         }
+
         viewW = window.innerWidth;
+
         viewH = window.innerHeight;
+
         stage.width = Math.max(1, Math.round(viewW * dpr));
+
         stage.height = Math.max(1, Math.round(viewH * dpr));
-        stage.style.width = viewW + "px";
-        stage.style.height = viewH + "px";
+
+        stage.style.width = viewW + &quot;px&quot;;
+
+        stage.style.height = viewH + &quot;px&quot;;
+
         ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 
+
+
         srcCanvas.width = Math.max(1, Math.round(viewW));
+
         srcCanvas.height = Math.max(1, Math.round(viewH));
+
       }
 
-      window.addEventListener("resize", resizeCanvas);
-      window.addEventListener("orientationchange", () => setTimeout(resizeCanvas, 120));
+
+
+      window.addEventListener(&quot;resize&quot;, resizeCanvas);
+
+      window.addEventListener(&quot;orientationchange&quot;, () =&gt; setTimeout(resizeCanvas, 120));
+
       resizeCanvas();
 
-      // Convert video normalized coords (0..1) into stage cover-fit pixel coords
-      function mapVideoPointToView(nx, ny, mirrored) {
-        const vw = video.videoWidth || 1280;
-        const vh = video.videoHeight || 720;
-        const scale = Math.max(viewW / vw, viewH / vh);
+
+
+      // Unified cover-fit crop rectangle (exact parity between video draw and keypoint projection)
+
+      function getCoverRect(vw, vh, targetW, targetH) {
+
+        const scale = Math.max(targetW / vw, targetH / vh);
+
         const drawW = vw * scale;
+
         const drawH = vh * scale;
-        const offX = (viewW - drawW) * 0.5;
-        const offY = (viewH - drawH) * 0.5;
-        const mx = mirrored ? 1 - nx : nx;
-        return {
-          x: offX + mx * drawW,
-          y: offY + ny * drawH
-        };
+
+        const offX = (targetW - drawW) * 0.5;
+
+        const offY = (targetH - drawH) * 0.5;
+
+        return { drawW, drawH, offX, offY, scale };
+
       }
+
+
+
+      // Convert video normalized coords (0..1) into stage cover-fit pixel coords
+
+      function mapVideoPointToView(nx, ny, mirrored, optVw, optVh) {
+
+        const vw = optVw || video.videoWidth || 640;
+
+        const vh = optVh || video.videoHeight || 360;
+
+        const { drawW, drawH, offX, offY } = getCoverRect(vw, vh, viewW, viewH);
+
+        const mx = mirrored ? (1 - nx) : nx;
+
+        return {
+
+          x: offX + mx * drawW,
+
+          y: offY + ny * drawH
+
+        };
+
+      }
+
+
 
       function lerp(a, b, t) {
+
         return a + (b - a) * t;
+
       }
+
+
 
       function smoothPoints(current, target, alpha) {
-        if (!current || current.length !== target.length) {
-          return target.map((p) => ({ x: p.x, y: p.y }));
+
+        if (alpha &gt;= 0.999 || !current || current.length !== target.length) {
+
+          return target.map((p) =&gt; ({ x: p.x, y: p.y }));
+
         }
-        return current.map((p, i) => ({
+
+        return current.map((p, i) =&gt; ({
+
           x: lerp(p.x, target[i].x, alpha),
+
           y: lerp(p.y, target[i].y, alpha)
+
         }));
+
       }
+
+
 
       // Draw live camera frame with object-fit: cover and optional horizontal mirror
+
       function drawCameraToSrc() {
+
         const vw = video.videoWidth;
+
         const vh = video.videoHeight;
+
         if (!vw || !vh) return false;
-        const scale = Math.max(viewW / vw, viewH / vh);
-        const drawW = vw * scale;
-        const drawH = vh * scale;
-        const offX = (viewW - drawW) * 0.5;
-        const offY = (viewH - drawH) * 0.5;
+
+        const sw = srcCanvas.width;
+
+        const sh = srcCanvas.height;
+
+        const { drawW, drawH, offX, offY } = getCoverRect(vw, vh, sw, sh);
+
+
 
         srcCtx.save();
-        srcCtx.fillStyle = "#09090B";
-        srcCtx.fillRect(0, 0, srcCanvas.width, srcCanvas.height);
-        if (state.facingMode === "user") {
-          srcCtx.translate(srcCanvas.width, 0);
+
+        srcCtx.fillStyle = &quot;#09090B&quot;;
+
+        srcCtx.fillRect(0, 0, sw, sh);
+
+        if (state.facingMode === &quot;user&quot;) {
+
+          srcCtx.translate(sw, 0);
+
           srcCtx.scale(-1, 1);
+
           srcCtx.drawImage(video, offX, offY, drawW, drawH);
+
         } else {
+
           srcCtx.drawImage(video, offX, offY, drawW, drawH);
+
         }
+
         srcCtx.restore();
+
         return true;
+
       }
+
+
 
       // Stylish animated gradient studio scene for Demo mode
+
       function drawDemoToSrc(t) {
+
         const w = srcCanvas.width;
+
         const h = srcCanvas.height;
+
         demoPhase = t * 0.00055;
 
+
+
         const g = srcCtx.createLinearGradient(0, 0, w, h);
-        g.addColorStop(0, "#101018");
-        g.addColorStop(0.5, "#171722");
-        g.addColorStop(1, "#0B0B10");
+
+        g.addColorStop(0, &quot;#101018&quot;);
+
+        g.addColorStop(0.5, &quot;#171722&quot;);
+
+        g.addColorStop(1, &quot;#0B0B10&quot;);
+
         srcCtx.fillStyle = g;
+
         srcCtx.fillRect(0, 0, w, h);
 
+
+
         // Moving subtle studio light orbs
+
         const orbs = [
-          { cx: w * (0.28 + 0.16 * Math.sin(demoPhase * 1.1)), cy: h * (0.36 + 0.12 * Math.cos(demoPhase * 0.8)), r: Math.min(w, h) * 0.44, c1: "rgba(96, 165, 250, 0.52)", c2: "rgba(96, 165, 250, 0)" },
-          { cx: w * (0.72 + 0.15 * Math.cos(demoPhase * 0.9)), cy: h * (0.58 + 0.14 * Math.sin(demoPhase * 1.3)), r: Math.min(w, h) * 0.46, c1: "rgba(244, 114, 182, 0.45)", c2: "rgba(244, 114, 182, 0)" },
-          { cx: w * (0.50 + 0.18 * Math.sin(demoPhase * 0.7)), cy: h * (0.46 + 0.16 * Math.cos(demoPhase * 1.0)), r: Math.min(w, h) * 0.36, c1: "rgba(52, 211, 153, 0.36)", c2: "rgba(52, 211, 153, 0)" }
+
+          { cx: w * (0.28 + 0.16 * Math.sin(demoPhase * 1.1)), cy: h * (0.36 + 0.12 * Math.cos(demoPhase * 0.8)), r: Math.min(w, h) * 0.44, c1: &quot;rgba(96, 165, 250, 0.52)&quot;, c2: &quot;rgba(96, 165, 250, 0)&quot; },
+
+          { cx: w * (0.72 + 0.15 * Math.cos(demoPhase * 0.9)), cy: h * (0.58 + 0.14 * Math.sin(demoPhase * 1.3)), r: Math.min(w, h) * 0.46, c1: &quot;rgba(244, 114, 182, 0.45)&quot;, c2: &quot;rgba(244, 114, 182, 0)&quot; },
+
+          { cx: w * (0.50 + 0.18 * Math.sin(demoPhase * 0.7)), cy: h * (0.46 + 0.16 * Math.cos(demoPhase * 1.0)), r: Math.min(w, h) * 0.36, c1: &quot;rgba(52, 211, 153, 0.36)&quot;, c2: &quot;rgba(52, 211, 153, 0)&quot; }
+
         ];
-        orbs.forEach((o) => {
+
+        orbs.forEach((o) =&gt; {
+
           const rg = srcCtx.createRadialGradient(o.cx, o.cy, 0, o.cx, o.cy, o.r);
+
           rg.addColorStop(0, o.c1);
+
           rg.addColorStop(1, o.c2);
+
           srcCtx.fillStyle = rg;
+
           srcCtx.fillRect(0, 0, w, h);
+
         });
+
+
 
         // Subtle geometric architectural grid so edges/mosaic/glitch read crisply
-        srcCtx.strokeStyle = "rgba(255, 255, 255, 0.08)";
+
+        srcCtx.strokeStyle = &quot;rgba(255, 255, 255, 0.08)&quot;;
+
         srcCtx.lineWidth = 1;
+
         const step = Math.max(36, Math.round(Math.min(w, h) / 14));
+
         const shiftX = ((demoPhase * 28) % step);
+
         srcCtx.beginPath();
-        for (let x = -step + shiftX; x < w + step; x += step) {
+
+        for (let x = -step + shiftX; x &lt; w + step; x += step) {
+
           srcCtx.moveTo(x, 0);
+
           srcCtx.lineTo(x, h);
+
         }
-        for (let y = 0; y < h; y += step) {
+
+        for (let y = 0; y &lt; h; y += step) {
+
           srcCtx.moveTo(0, y);
+
           srcCtx.lineTo(w, y);
+
         }
+
         srcCtx.stroke();
+
+
 
         // Crisp concentric focal rings in center for testing filters
+
         const cx = w * 0.5;
+
         const cy = h * 0.46;
+
         const baseR = Math.min(w, h) * 0.14;
-        srcCtx.strokeStyle = "rgba(255, 255, 255, 0.28)";
+
+        srcCtx.strokeStyle = &quot;rgba(255, 255, 255, 0.28)&quot;;
+
         srcCtx.lineWidth = 1.5;
-        for (let i = 1; i <= 3; i++) {
+
+        for (let i = 1; i &lt;= 3; i++) {
+
           const rr = baseR * (0.65 + i * 0.38) + Math.sin(demoPhase * 2 + i) * 6;
+
           srcCtx.beginPath();
+
           srcCtx.arc(cx, cy, rr, 0, Math.PI * 2);
+
           srcCtx.stroke();
+
         }
+
+
 
         // Clean high-contrast center silhouette/emblem
-        srcCtx.fillStyle = "rgba(250, 250, 250, 0.88)";
+
+        srcCtx.fillStyle = &quot;rgba(250, 250, 250, 0.88)&quot;;
+
         srcCtx.beginPath();
+
         srcCtx.arc(cx, cy, baseR * 0.42, 0, Math.PI * 2);
+
         srcCtx.fill();
 
-        srcCtx.strokeStyle = "rgba(9, 9, 11, 0.8)";
+
+
+        srcCtx.strokeStyle = &quot;rgba(9, 9, 11, 0.8)&quot;;
+
         srcCtx.lineWidth = 2;
+
         srcCtx.beginPath();
+
         srcCtx.moveTo(cx - baseR * 0.22, cy);
+
         srcCtx.lineTo(cx + baseR * 0.22, cy);
+
         srcCtx.moveTo(cx, cy - baseR * 0.22);
+
         srcCtx.lineTo(cx, cy + baseR * 0.22);
+
         srcCtx.stroke();
 
+
+
         return true;
+
       }
+
+
 
       // Apply selected pixel filter ONLY within the bounding box of the quad
+
       function renderFilteredQuadRegion(pts) {
+
         let minX = viewW, minY = viewH, maxX = 0, maxY = 0;
-        for (let i = 0; i < pts.length; i++) {
+
+        for (let i = 0; i &lt; pts.length; i++) {
+
           const p = pts[i];
-          if (p.x < minX) minX = p.x;
-          if (p.y < minY) minY = p.y;
-          if (p.x > maxX) maxX = p.x;
-          if (p.y > maxY) maxY = p.y;
+
+          if (p.x &lt; minX) minX = p.x;
+
+          if (p.y &lt; minY) minY = p.y;
+
+          if (p.x &gt; maxX) maxX = p.x;
+
+          if (p.y &gt; maxY) maxY = p.y;
+
         }
+
         const pad = 4;
+
         minX = Math.max(0, Math.floor(minX - pad));
+
         minY = Math.max(0, Math.floor(minY - pad));
+
         maxX = Math.min(srcCanvas.width, Math.ceil(maxX + pad));
+
         maxY = Math.min(srcCanvas.height, Math.ceil(maxY + pad));
+
         const bw = maxX - minX;
+
         const bh = maxY - minY;
-        if (bw < 2 || bh < 2) return;
+
+        if (bw &lt; 2 || bh &lt; 2) return;
+
+
 
         const filter = state.filter;
+
         const k = state.intensity; // 0.15 .. 1.0
 
+
+
         // GPU-accelerated zero-CPU path for Invert, Mono, and Cyber
-        if (supportsCtxFilter && (filter === "invert" || filter === "mono" || filter === "cyber")) {
+
+        if (supportsCtxFilter &amp;&amp; (filter === &quot;invert&quot; || filter === &quot;mono&quot; || filter === &quot;cyber&quot;)) {
+
           ctx.save();
-          if (filter === "invert") {
-            ctx.filter = "invert(" + Math.round(k * 100) + "%)";
-          } else if (filter === "mono") {
-            ctx.filter = "grayscale(100%) contrast(" + Math.round(110 + k * 110) + "%)";
+
+          if (filter === &quot;invert&quot;) {
+
+            ctx.filter = &quot;invert(&quot; + Math.round(k * 100) + &quot;%)&quot;;
+
+          } else if (filter === &quot;mono&quot;) {
+
+            ctx.filter = &quot;grayscale(100%) contrast(&quot; + Math.round(110 + k * 110) + &quot;%)&quot;;
+
           } else {
-            ctx.filter = "saturate(" + Math.round(180 + k * 140) + "%) contrast(" + Math.round(125 + k * 55) + "%) hue-rotate(" + Math.round(210 + k * 60) + "deg)";
+
+            ctx.filter = &quot;saturate(&quot; + Math.round(180 + k * 140) + &quot;%) contrast(&quot; + Math.round(125 + k * 55) + &quot;%) hue-rotate(&quot; + Math.round(210 + k * 60) + &quot;deg)&quot;;
+
           }
+
           ctx.drawImage(srcCanvas, minX, minY, bw, bh, minX, minY, bw, bh);
+
           ctx.restore();
+
           return;
+
         }
+
+
 
         // Mosaic uses fast downscale/upscale with nearest-neighbor crisp pixels
-        if (filter === "mosaic") {
+
+        if (filter === &quot;mosaic&quot;) {
+
           const blockSize = Math.max(4, Math.round(4 + k * 28));
+
           const mw = Math.max(1, Math.round(bw / blockSize));
+
           const mh = Math.max(1, Math.round(bh / blockSize));
+
           if (workCanvas.width !== mw || workCanvas.height !== mh) {
+
             workCanvas.width = mw;
+
             workCanvas.height = mh;
+
           }
+
           workCtx.imageSmoothingEnabled = true;
+
           workCtx.drawImage(srcCanvas, minX, minY, bw, bh, 0, 0, mw, mh);
 
+
+
           ctx.save();
+
           ctx.imageSmoothingEnabled = false;
+
           ctx.drawImage(workCanvas, 0, 0, mw, mh, minX, minY, bw, bh);
+
           ctx.restore();
+
           return;
+
         }
+
+
 
         // Aggressive downscale on bounding-box only for blazing-fast mobile FPS
+
         const turboScale = state.turbo ? 0.45 : 0.78;
-        const maxDim = state.turbo ? (filter === "edges" ? 210 : 260) : (filter === "edges" ? 320 : 400);
+
+        const maxDim = state.turbo ? (filter === &quot;edges&quot; ? 210 : 260) : (filter === &quot;edges&quot; ? 320 : 400);
+
         const ds = Math.min(turboScale, maxDim / Math.max(bw, bh));
+
         const pw = Math.max(2, Math.round(bw * ds));
+
         const ph = Math.max(2, Math.round(bh * ds));
 
+
+
         if (fxCanvas.width !== pw || fxCanvas.height !== ph) {
+
           fxCanvas.width = pw;
+
           fxCanvas.height = ph;
+
         }
+
         fxCtx.drawImage(srcCanvas, minX, minY, bw, bh, 0, 0, pw, ph);
+
         const img = fxCtx.getImageData(0, 0, pw, ph);
+
         const data = img.data;
+
         const len = data.length;
 
-        if (filter === "invert") {
+
+
+        if (filter === &quot;invert&quot;) {
+
           const invMix = k;
-          for (let i = 0; i < len; i += 4) {
+
+          for (let i = 0; i &lt; len; i += 4) {
+
             const r = data[i];
+
             const g = data[i + 1];
+
             const b = data[i + 2];
+
             data[i] = r + ((255 - r) - r) * invMix;
+
             data[i + 1] = g + ((255 - g) - g) * invMix;
+
             data[i + 2] = b + ((255 - b) - b) * invMix;
+
           }
-        } else if (filter === "thermal") {
+
+        } else if (filter === &quot;thermal&quot;) {
+
           const contrast = 1 + (k - 0.5) * 0.9;
-          for (let i = 0; i < len; i += 4) {
+
+          for (let i = 0; i &lt; len; i += 4) {
+
             const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+
             let idx = Math.round(((lum - 128) * contrast + 128));
-            if (idx < 0) idx = 0;
-            else if (idx > 255) idx = 255;
+
+            if (idx &lt; 0) idx = 0;
+
+            else if (idx &gt; 255) idx = 255;
+
             const li = idx * 3;
+
             data[i] = THERMAL_LUT[li];
+
             data[i + 1] = THERMAL_LUT[li + 1];
+
             data[i + 2] = THERMAL_LUT[li + 2];
+
           }
-        } else if (filter === "cyber") {
+
+        } else if (filter === &quot;cyber&quot;) {
+
           const contrast = 1.15 + k * 0.65;
-          for (let i = 0; i < len; i += 4) {
+
+          for (let i = 0; i &lt; len; i += 4) {
+
             const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+
             let idx = Math.round((lum - 128) * contrast + 128);
-            if (idx < 0) idx = 0;
-            else if (idx > 255) idx = 255;
+
+            if (idx &lt; 0) idx = 0;
+
+            else if (idx &gt; 255) idx = 255;
+
             const li = idx * 3;
+
             data[i] = CYBER_LUT[li];
+
             data[i + 1] = CYBER_LUT[li + 1];
+
             data[i + 2] = CYBER_LUT[li + 2];
+
           }
-        } else if (filter === "mono") {
+
+        } else if (filter === &quot;mono&quot;) {
+
           const contrast = 1.1 + k * 1.1;
-          for (let i = 0; i < len; i += 4) {
+
+          for (let i = 0; i &lt; len; i += 4) {
+
             const lum = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+
             let v = (lum - 128) * contrast + 128;
-            if (v < 0) v = 0;
-            else if (v > 255) v = 255;
+
+            if (v &lt; 0) v = 0;
+
+            else if (v &gt; 255) v = 255;
+
             data[i] = v;
+
             data[i + 1] = v;
+
             data[i + 2] = v;
+
           }
-        } else if (filter === "glitch") {
-          if (glitchCopyBuf.length < len) glitchCopyBuf = new Uint8ClampedArray(len);
+
+        } else if (filter === &quot;glitch&quot;) {
+
+          if (glitchCopyBuf.length &lt; len) glitchCopyBuf = new Uint8ClampedArray(len);
+
           glitchCopyBuf.set(data);
+
           const copy = glitchCopyBuf;
+
           const shift = Math.max(2, Math.round(2 + k * 16));
-          for (let y = 0; y < ph; y++) {
+
+          for (let y = 0; y &lt; ph; y++) {
+
             const row = y * pw * 4;
+
             // Subtle horizontal scanline jitter on some bands
-            const band = ((y >> 3) % 7 === 0) ? Math.round(shift * 0.4) : 0;
-            for (let x = 0; x < pw; x++) {
+
+            const band = ((y &gt;&gt; 3) % 7 === 0) ? Math.round(shift * 0.4) : 0;
+
+            for (let x = 0; x &lt; pw; x++) {
+
               const rx = Math.min(pw - 1, Math.max(0, x + shift + band));
+
               const bx = Math.min(pw - 1, Math.max(0, x - shift + band));
+
               const dst = row + x * 4;
+
               const rIdx = row + rx * 4;
+
               const bIdx = row + bx * 4;
+
               data[dst] = copy[rIdx];
+
               data[dst + 1] = copy[dst + 1];
+
               data[dst + 2] = copy[bIdx + 2];
+
             }
+
           }
+
           // Subtle CRT horizontal line texture
-          for (let y = 0; y < ph; y += 3) {
+
+          for (let y = 0; y &lt; ph; y += 3) {
+
             const row = y * pw * 4;
-            for (let x = 0; x < pw; x++) {
+
+            for (let x = 0; x &lt; pw; x++) {
+
               const idx = row + x * 4;
+
               data[idx] *= 0.86;
+
               data[idx + 1] *= 0.86;
+
               data[idx + 2] *= 0.86;
+
             }
+
           }
-        } else if (filter === "edges") {
+
+        } else if (filter === &quot;edges&quot;) {
+
           const pxCount = pw * ph;
-          if (grayBuf.length < pxCount) grayBuf = new Float32Array(pxCount);
+
+          if (grayBuf.length &lt; pxCount) grayBuf = new Float32Array(pxCount);
+
           const gray = grayBuf;
-          for (let i = 0, p = 0; i < len; i += 4, p++) {
+
+          for (let i = 0, p = 0; i &lt; len; i += 4, p++) {
+
             gray[p] = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+
           }
+
           const gain = 1.2 + k * 2.2;
+
           const threshold = 22 - k * 10;
-          for (let y = 0; y < ph; y++) {
-            for (let x = 0; x < pw; x++) {
+
+          for (let y = 0; y &lt; ph; y++) {
+
+            for (let x = 0; x &lt; pw; x++) {
+
               const idx = (y * pw + x) * 4;
+
               if (x === 0 || y === 0 || x === pw - 1 || y === ph - 1) {
+
                 data[idx] = 8;
+
                 data[idx + 1] = 8;
+
                 data[idx + 2] = 12;
+
                 continue;
+
               }
+
               const p = y * pw + x;
+
               const tl = gray[p - pw - 1], tc = gray[p - pw], tr = gray[p - pw + 1];
+
               const ml = gray[p - 1], mr = gray[p + 1];
+
               const bl = gray[p + pw - 1], bc = gray[p + pw], br = gray[p + pw + 1];
+
               const gx = -tl - 2 * ml - bl + tr + 2 * mr + br;
+
               const gy = -tl - 2 * tc - tr + bl + 2 * bc + br;
+
               let mag = Math.sqrt(gx * gx + gy * gy) * 0.45 * gain;
-              if (mag < threshold) mag = 0;
-              else if (mag > 255) mag = 255;
+
+              if (mag &lt; threshold) mag = 0;
+
+              else if (mag &gt; 255) mag = 255;
+
               // Crisp electric cyan/white edge sketch over obsidian dark
+
               data[idx] = Math.min(255, 8 + mag * 0.42);
+
               data[idx + 1] = Math.min(255, 10 + mag * 0.96);
+
               data[idx + 2] = Math.min(255, 16 + mag * 1.0);
+
             }
+
           }
+
         }
+
+
 
         fxCtx.putImageData(img, 0, 0);
+
         ctx.drawImage(fxCanvas, 0, 0, pw, ph, minX, minY, bw, bh);
+
       }
+
+
 
       // Trace 4-point quad path (supports natural bowtie when hands twist/cross!)
+
       function traceQuadPath(targetCtx, pts) {
+
         targetCtx.beginPath();
+
         targetCtx.moveTo(pts[0].x, pts[0].y);
+
         targetCtx.lineTo(pts[1].x, pts[1].y);
+
         targetCtx.lineTo(pts[2].x, pts[2].y);
+
         targetCtx.lineTo(pts[3].x, pts[3].y);
+
         targetCtx.closePath();
+
       }
 
-      // Draw crisp monochrome border & corner anchor ticks (zero emojis, zero childish glows)
+
+
+      // Draw crisp monochrome border &amp; corner anchor ticks (zero emojis, zero childish glows)
+
       function drawQuadOverlay(pts, isInteractiveDemo) {
+
         if (!state.showBorder) {
+
           if (isInteractiveDemo) drawDemoHandles(pts);
+
           return;
+
         }
 
+
+
         ctx.save();
+
         traceQuadPath(ctx, pts);
-        ctx.strokeStyle = "rgba(255, 255, 255, 0.92)";
+
+        ctx.strokeStyle = &quot;rgba(255, 255, 255, 0.92)&quot;;
+
         ctx.lineWidth = state.strokeWidth;
-        ctx.lineJoin = "miter";
+
+        ctx.lineJoin = &quot;miter&quot;;
+
         ctx.stroke();
+
+
 
         // Corner crosshair anchor dots + tiny hairline ticks
-        for (let i = 0; i < pts.length; i++) {
+
+        for (let i = 0; i &lt; pts.length; i++) {
+
           const p = pts[i];
+
           ctx.beginPath();
+
           ctx.arc(p.x, p.y, isInteractiveDemo ? 5.5 : 3.2, 0, Math.PI * 2);
-          ctx.fillStyle = "#FFFFFF";
+
+          ctx.fillStyle = &quot;#FFFFFF&quot;;
+
           ctx.fill();
+
           ctx.lineWidth = 1;
-          ctx.strokeStyle = "rgba(9, 9, 11, 0.85)";
+
+          ctx.strokeStyle = &quot;rgba(9, 9, 11, 0.85)&quot;;
+
           ctx.stroke();
+
+
 
           // Hairline crosshair tick
+
           const r = isInteractiveDemo ? 11 : 7;
+
           ctx.beginPath();
+
           ctx.moveTo(p.x - r, p.y);
+
           ctx.lineTo(p.x - r * 0.45, p.y);
+
           ctx.moveTo(p.x + r * 0.45, p.y);
+
           ctx.lineTo(p.x + r, p.y);
+
           ctx.moveTo(p.x, p.y - r);
+
           ctx.lineTo(p.x, p.y - r * 0.45);
+
           ctx.moveTo(p.x, p.y + r * 0.45);
+
           ctx.lineTo(p.x, p.y + r);
-          ctx.strokeStyle = "rgba(255, 255, 255, 0.72)";
+
+          ctx.strokeStyle = &quot;rgba(255, 255, 255, 0.72)&quot;;
+
           ctx.lineWidth = 1;
+
           ctx.stroke();
+
         }
+
         ctx.restore();
+
+
 
         if (isInteractiveDemo) drawDemoHandles(pts);
+
       }
+
+
 
       function drawDemoHandles(pts) {
+
         ctx.save();
-        for (let i = 0; i < pts.length; i++) {
+
+        for (let i = 0; i &lt; pts.length; i++) {
+
           const p = pts[i];
+
           const isHot = i === draggingCornerIdx;
+
           ctx.beginPath();
+
           ctx.arc(p.x, p.y, isHot ? 18 : 15, 0, Math.PI * 2);
-          ctx.strokeStyle = isHot ? "rgba(255, 255, 255, 0.95)" : "rgba(255, 255, 255, 0.42)";
+
+          ctx.strokeStyle = isHot ? &quot;rgba(255, 255, 255, 0.95)&quot; : &quot;rgba(255, 255, 255, 0.42)&quot;;
+
           ctx.lineWidth = 1;
+
           ctx.stroke();
+
         }
+
         ctx.restore();
+
       }
 
-      // 1-hand feedback: crisp locked corner indicators & line between thumb (4) & index (8)
+
+
+      // 1-hand feedback: crisp locked corner indicators &amp; line between thumb (4) &amp; index (8)
+
       function drawSingleHandPreview(thumb, index) {
+
         ctx.save();
+
         ctx.beginPath();
+
         ctx.moveTo(thumb.x, thumb.y);
+
         ctx.lineTo(index.x, index.y);
-        ctx.strokeStyle = "rgba(255, 255, 255, 0.85)";
+
+        ctx.strokeStyle = &quot;rgba(255, 255, 255, 0.85)&quot;;
+
         ctx.lineWidth = Math.max(1, state.strokeWidth);
+
         ctx.setLineDash([5, 5]);
+
         ctx.stroke();
+
         ctx.setLineDash([]);
 
-        [thumb, index].forEach((p) => {
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, 9, 0, Math.PI * 2);
-          ctx.strokeStyle = "rgba(255, 255, 255, 0.35)";
-          ctx.lineWidth = 1;
-          ctx.stroke();
+
+
+        [thumb, index].forEach((p) =&gt; {
 
           ctx.beginPath();
-          ctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
-          ctx.fillStyle = "#FFFFFF";
-          ctx.fill();
-          ctx.strokeStyle = "#09090B";
+
+          ctx.arc(p.x, p.y, 9, 0, Math.PI * 2);
+
+          ctx.strokeStyle = &quot;rgba(255, 255, 255, 0.35)&quot;;
+
           ctx.lineWidth = 1;
+
           ctx.stroke();
+
+
+
+          ctx.beginPath();
+
+          ctx.arc(p.x, p.y, 4, 0, Math.PI * 2);
+
+          ctx.fillStyle = &quot;#FFFFFF&quot;;
+
+          ctx.fill();
+
+          ctx.strokeStyle = &quot;#09090B&quot;;
+
+          ctx.lineWidth = 1;
+
+          ctx.stroke();
+
         });
+
         ctx.restore();
+
       }
+
+
 
       // Draw base frame with optional zero-cost dark dim or manual background blur
+
       function drawBaseFrame(hasActiveQuad) {
-        if ((!state.focusOutside && !state.blurOutside) || !hasActiveQuad) {
+
+        if ((!state.focusOutside &amp;&amp; !state.blurOutside) || !hasActiveQuad) {
+
           ctx.drawImage(srcCanvas, 0, 0, viewW, viewH);
+
           return;
+
         }
+
         if (state.blurOutside) {
+
           const bw = Math.max(16, Math.round(viewW / 14));
+
           const bh = Math.max(16, Math.round(viewH / 14));
+
           if (blurCanvas.width !== bw || blurCanvas.height !== bh) {
+
             blurCanvas.width = bw;
+
             blurCanvas.height = bh;
+
           }
+
           blurCtx.drawImage(srcCanvas, 0, 0, bw, bh);
+
           ctx.save();
+
           ctx.imageSmoothingEnabled = true;
+
           ctx.drawImage(blurCanvas, 0, 0, bw, bh, 0, 0, viewW, viewH);
-          ctx.fillStyle = "rgba(9, 9, 11, 0.42)";
+
+          ctx.fillStyle = &quot;rgba(9, 9, 11, 0.42)&quot;;
+
           ctx.fillRect(0, 0, viewW, viewH);
+
           ctx.restore();
+
           return;
+
         }
+
         // Lightweight dark dim overlay (virtually zero GPU cost)
+
         ctx.drawImage(srcCanvas, 0, 0, viewW, viewH);
-        ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
+
+        ctx.fillStyle = &quot;rgba(0, 0, 0, 0.45)&quot;;
+
         ctx.fillRect(0, 0, viewW, viewH);
+
       }
+
+
 
       // Main animation loop
+
       function renderFrame(ts) {
+
         if (!state.running) return;
+
         rafId = requestAnimationFrame(renderFrame);
+
+
 
         // FPS update
+
         fpsFrames++;
-        if (ts - fpsLastTs >= 500) {
+
+        if (ts - fpsLastTs &gt;= 500) {
+
           state.fps = Math.round((fpsFrames * 1000) / (ts - fpsLastTs));
+
           fpsFrames = 0;
+
           fpsLastTs = ts;
-          fpsStatus.textContent = state.fps + " FPS";
+
+          fpsStatus.textContent = state.fps + &quot; FPS&quot;;
+
         }
+
+
 
         let sourceReady = false;
+
         let activeQuad = null;
 
+
+
         frameCounter++;
-        if (state.mode === "camera") {
+
+        if (state.mode === &quot;camera&quot;) {
+
           sourceReady = drawCameraToSrc();
-          if (sourceReady && video.readyState >= 2) {
-            const shouldDetect = !state.turbo || (frameCounter % 2 === 0);
-            if (state.engine === "onnx" && onnxSession) {
-              if (shouldDetect && !onnxBusy && video.currentTime !== lastVideoTime) {
+
+          if (sourceReady &amp;&amp; video.readyState &gt;= 2) {
+
+            const nowMs = performance.now();
+
+            // Run detection every frame when real-time (smoothing OFF) for zero lag
+
+            const shouldDetect = !state.smoothing || !state.turbo || (frameCounter % 2 === 0);
+
+            if (state.engine === &quot;onnx&quot; &amp;&amp; onnxSession) {
+
+              if (shouldDetect &amp;&amp; !onnxBusy &amp;&amp; video.currentTime !== lastVideoTime) {
+
                 lastVideoTime = video.currentTime;
-                runOnnxInference(ts);
+
+                runOnnxInference(nowMs);
+
               }
-              // Keep grace-window expiration running smoothly even between async runs
-              if (handSlots[0] && ts - handSlots[0].lastSeen > HAND_GRACE_MS) handSlots[0] = null;
-              if (handSlots[1] && ts - handSlots[1].lastSeen > HAND_GRACE_MS) handSlots[1] = null;
-              const a0 = Boolean(handSlots[0]);
-              const a1 = Boolean(handSlots[1]);
-              state.handCount = (a0 ? 1 : 0) + (a1 ? 1 : 0);
-              if (!a0 && !a1) {
-                targetQuad = null;
-                smoothQuad = null;
-                smoothSingle = null;
-              } else if (a0 !== a1) {
-                const only = a0 ? handSlots[0] : handSlots[1];
-                smoothSingle = [only.thumb, only.index];
-                targetQuad = null;
-                smoothQuad = null;
-              }
-            } else if (state.engine === "mediapipe" && handLandmarker) {
-              if (shouldDetect && video.currentTime !== lastVideoTime) {
+
+            } else if (state.engine === &quot;mediapipe&quot; &amp;&amp; handLandmarker) {
+
+              if (shouldDetect &amp;&amp; video.currentTime !== lastVideoTime) {
+
                 lastVideoTime = video.currentTime;
-                const detectTs = Math.max(lastDetectTs + 1, Math.round(ts));
+
+                const detectTs = Math.max(lastDetectTs + 1, Math.round(nowMs));
+
                 lastDetectTs = detectTs;
+
                 try {
+
                   detectCtx.drawImage(video, 0, 0, detectCanvas.width, detectCanvas.height);
+
                   const res = handLandmarker.detectForVideo(detectCanvas, detectTs);
-                  const hands = res && res.landmarks ? res.landmarks : [];
-                  applyDetectedHands(hands, ts);
+
+                  const hands = res &amp;&amp; res.landmarks ? res.landmarks : [];
+
+                  applyDetectedHands(hands, nowMs, video.videoWidth, video.videoHeight);
+
                 } catch (_) {
+
                   // Swallow occasional transient frame errors on mobile Safari
+
                 }
+
               }
+
             }
+
+            // Consistent performance.now() grace-window expiration (prevents Safari clock mismatch flicker)
+
+            if (handSlots[0] &amp;&amp; (nowMs - handSlots[0].lastSeen) &gt; HAND_GRACE_MS) handSlots[0] = null;
+
+            if (handSlots[1] &amp;&amp; (nowMs - handSlots[1].lastSeen) &gt; HAND_GRACE_MS) handSlots[1] = null;
+
+            const a0 = Boolean(handSlots[0]);
+
+            const a1 = Boolean(handSlots[1]);
+
+            state.handCount = (a0 ? 1 : 0) + (a1 ? 1 : 0);
+
+            if (!a0 &amp;&amp; !a1) {
+
+              targetQuad = null;
+
+              smoothQuad = null;
+
+              smoothSingle = null;
+
+            } else if (a0 !== a1) {
+
+              const only = a0 ? handSlots[0] : handSlots[1];
+
+              smoothSingle = [only.thumb, only.index];
+
+              targetQuad = null;
+
+              smoothQuad = null;
+
+            }
+
             if (targetQuad) {
-              smoothQuad = smoothPoints(smoothQuad, targetQuad, state.turbo ? 0.36 : 0.48);
+
+              smoothQuad = smoothPoints(smoothQuad, targetQuad, state.smoothing ? 0.36 : 1.0);
+
             }
+
             activeQuad = smoothQuad;
+
           }
-          handStatus.textContent = state.handCount + " دست";
-          statusDot.className = "status-dot" + (state.handCount > 0 ? " tracking" : "");
+
+          handStatus.textContent = state.handCount + &quot; دست&quot;;
+
+          statusDot.className = &quot;status-dot&quot; + (state.handCount &gt; 0 ? &quot; tracking&quot; : &quot;&quot;);
+
           if (state.handCount === 1) {
-            demoBanner.textContent = "دست دوم را نزدیک‌تر به کادر نگه دارید";
-            demoBanner.classList.add("visible");
+
+            demoBanner.textContent = &quot;دست دوم را نزدیک‌تر به کادر نگه دارید&quot;;
+
+            demoBanner.classList.add(&quot;visible&quot;);
+
           } else {
-            demoBanner.classList.remove("visible");
+
+            demoBanner.classList.remove(&quot;visible&quot;);
+
           }
-        } else if (state.mode === "demo") {
+
+        } else if (state.mode === &quot;demo&quot;) {
+
           sourceReady = drawDemoToSrc(ts);
-          activeQuad = demoCorners.map((c) => ({ x: c.x * viewW, y: c.y * viewH }));
-          handStatus.textContent = "حالت آزمایشی";
-          statusDot.className = "status-dot demo";
+
+          activeQuad = demoCorners.map((c) =&gt; ({ x: c.x * viewW, y: c.y * viewH }));
+
+          handStatus.textContent = &quot;حالت آزمایشی&quot;;
+
+          statusDot.className = &quot;status-dot demo&quot;;
+
         }
+
+
 
         if (!sourceReady) {
-          ctx.fillStyle = "#09090B";
+
+          ctx.fillStyle = &quot;#09090B&quot;;
+
           ctx.fillRect(0, 0, viewW, viewH);
+
           return;
+
         }
+
+
 
         // 1. Draw base camera/demo frame
+
         drawBaseFrame(Boolean(activeQuad));
 
+
+
         // 2. Render clipped filtered quad
+
         if (activeQuad) {
+
           ctx.save();
+
           traceQuadPath(ctx, activeQuad);
+
           ctx.clip();
+
           renderFilteredQuadRegion(activeQuad);
+
           ctx.restore();
 
+
+
           // 3. Crisp border + anchor ticks
-          drawQuadOverlay(activeQuad, state.mode === "demo");
-        } else if (smoothSingle && state.mode === "camera") {
+
+          drawQuadOverlay(activeQuad, state.mode === &quot;demo&quot;);
+
+        } else if (smoothSingle &amp;&amp; state.mode === &quot;camera&quot;) {
+
           drawSingleHandPreview(smoothSingle[0], smoothSingle[1]);
+
         }
 
-        if (state.mode === "camera" && state.showSkeleton && latestRawHands.length) {
-          drawHandsSkeleton(latestRawHands, state.facingMode === "user");
+
+
+        if (state.mode === &quot;camera&quot; &amp;&amp; state.showSkeleton &amp;&amp; latestRawHands.length) {
+
+          drawHandsSkeleton(latestRawHands, state.facingMode === &quot;user&quot;);
+
         }
+
       }
+
+
 
       // Draw optional 21-point skeleton overlay in crisp monochrome
+
       function drawHandsSkeleton(hands, isMirrored) {
+
         if (!state.showSkeleton || !hands || !hands.length) return;
+
         ctx.save();
-        ctx.strokeStyle = "rgba(255, 255, 255, 0.55)";
+
+        ctx.strokeStyle = &quot;rgba(255, 255, 255, 0.55)&quot;;
+
         ctx.lineWidth = 1;
-        for (let h = 0; h < hands.length; h++) {
+
+        for (let h = 0; h &lt; hands.length; h++) {
+
           const lm = hands[h];
-          if (!lm || lm.length < 21) continue;
+
+          if (!lm || lm.length &lt; 21) continue;
+
           const pts = new Array(21);
-          for (let i = 0; i < 21; i++) {
+
+          for (let i = 0; i &lt; 21; i++) {
+
             pts[i] = mapVideoPointToView(lm[i].x, lm[i].y, isMirrored);
+
           }
+
           ctx.beginPath();
-          for (let b = 0; b < HAND_BONES.length; b++) {
+
+          for (let b = 0; b &lt; HAND_BONES.length; b++) {
+
             const [a, c] = HAND_BONES[b];
+
             ctx.moveTo(pts[a].x, pts[a].y);
+
             ctx.lineTo(pts[c].x, pts[c].y);
+
           }
+
           ctx.stroke();
-          for (let i = 0; i < 21; i++) {
+
+          for (let i = 0; i &lt; 21; i++) {
+
             const isTip = (i === 4 || i === 8);
+
             ctx.beginPath();
+
             ctx.arc(pts[i].x, pts[i].y, isTip ? 4 : 2.1, 0, Math.PI * 2);
-            ctx.fillStyle = isTip ? "#FFFFFF" : "rgba(255, 255, 255, 0.85)";
+
+            ctx.fillStyle = isTip ? &quot;#FFFFFF&quot; : &quot;rgba(255, 255, 255, 0.85)&quot;;
+
             ctx.fill();
+
           }
+
         }
+
         ctx.restore();
+
       }
+
+
 
       function computeIoU(a, b) {
+
         const x1 = Math.max(a.x1, b.x1);
+
         const y1 = Math.max(a.y1, b.y1);
+
         const x2 = Math.min(a.x2, b.x2);
+
         const y2 = Math.min(a.y2, b.y2);
+
         const iw = Math.max(0, x2 - x1);
+
         const ih = Math.max(0, y2 - y1);
+
         const inter = iw * ih;
-        if (inter <= 0) return 0;
+
+        if (inter &lt;= 0) return 0;
+
         const areaA = Math.max(0, a.x2 - a.x1) * Math.max(0, a.y2 - a.y1);
+
         const areaB = Math.max(0, b.x2 - b.x1) * Math.max(0, b.y2 - b.y1);
+
         return inter / (areaA + areaB - inter + 1e-6);
+
       }
+
+
 
       // Dynamic YOLO11n-pose decoder supporting both [1, 68, 2100] and [1, 2100, 68]
+
       function decodeYoloPoseHands(outputData, dims, confThresh, iouThresh, maxHands, padX, padY, nw, nh) {
-        if (!dims || dims.length < 3) return [];
+
+        if (!dims || dims.length &lt; 3) return [];
+
         const d1 = dims[1];
+
         const d2 = dims[2];
-        const channelFirst = d1 < d2;
+
+        const channelFirst = d1 &lt; d2;
+
         const numCh = channelFirst ? d1 : d2;
+
         const numDet = channelFirst ? d2 : d1;
-        if (numCh < 68) return [];
+
+        if (numCh &lt; 68) return [];
+
+
 
         const getVal = channelFirst
-          ? (c, i) => outputData[c * numDet + i]
-          : (c, i) => outputData[i * numCh + c];
+
+          ? (c, i) =&gt; outputData[c * numDet + i]
+
+          : (c, i) =&gt; outputData[i * numCh + c];
+
+
 
         const candidates = [];
-        const invNW = nw > 0 ? 1 / nw : 1;
-        const invNH = nh > 0 ? 1 / nh : 1;
 
-        for (let i = 0; i < numDet; i++) {
+        const invNW = nw &gt; 0 ? 1 / nw : 1;
+
+        const invNH = nh &gt; 0 ? 1 / nh : 1;
+
+
+
+        for (let i = 0; i &lt; numDet; i++) {
+
           const score = getVal(4, i);
-          if (score < confThresh) continue;
+
+          if (score &lt; confThresh) continue;
+
+
 
           const cx = getVal(0, i);
+
           const cy = getVal(1, i);
+
           const w = getVal(2, i);
+
           const h = getVal(3, i);
+
           const x1 = cx - w * 0.5;
+
           const y1 = cy - h * 0.5;
+
           const x2 = cx + w * 0.5;
+
           const y2 = cy + h * 0.5;
 
+
+
           const kps = new Array(21);
-          for (let k = 0; k < 21; k++) {
+
+          for (let k = 0; k &lt; 21; k++) {
+
             const base = 5 + k * 3;
+
             const kx = getVal(base, i);
+
             const ky = getVal(base + 1, i);
+
             const kc = getVal(base + 2, i);
+
             let ux = (kx - padX) * invNW;
+
             let uy = (ky - padY) * invNH;
-            if (ux < 0) ux = 0; else if (ux > 1) ux = 1;
-            if (uy < 0) uy = 0; else if (uy > 1) uy = 1;
+
+            if (ux &lt; 0) ux = 0; else if (ux &gt; 1) ux = 1;
+
+            if (uy &lt; 0) uy = 0; else if (uy &gt; 1) uy = 1;
+
             kps[k] = { x: ux, y: uy, c: kc };
+
           }
+
           candidates.push({ x1, y1, x2, y2, score, kps });
+
         }
+
+
 
         if (!candidates.length) return [];
-        candidates.sort((a, b) => b.score - a.score);
+
+        candidates.sort((a, b) =&gt; b.score - a.score);
+
+
 
         const kept = [];
-        for (let i = 0; i < candidates.length && kept.length < maxHands; i++) {
+
+        for (let i = 0; i &lt; candidates.length &amp;&amp; kept.length &lt; maxHands; i++) {
+
           const cand = candidates[i];
+
           let suppressed = false;
-          for (let j = 0; j < kept.length; j++) {
-            if (computeIoU(cand, kept[j]) > iouThresh) {
+
+          for (let j = 0; j &lt; kept.length; j++) {
+
+            if (computeIoU(cand, kept[j]) &gt; iouThresh) {
+
               suppressed = true;
+
               break;
+
             }
+
           }
+
           if (!suppressed) kept.push(cand);
+
         }
-        return kept.map((d) => d.kps);
+
+        return kept.map((d) =&gt; d.kps);
+
       }
 
-      // Apply detected hand landmarks to persistent X-proximity slots & 350ms grace window
-      function applyDetectedHands(hands, ts) {
-        latestRawHands = hands || [];
-        const isMirrored = state.facingMode === "user";
 
-        const detected = latestRawHands.slice(0, 2).map((lm) => {
-          const thumb = mapVideoPointToView(lm[4].x, lm[4].y, isMirrored);
-          const index = mapVideoPointToView(lm[8].x, lm[8].y, isMirrored);
+
+      // Apply detected hand landmarks to persistent X-proximity slots &amp; 450ms grace window
+
+      function applyDetectedHands(hands, nowMs, optVw, optVh) {
+
+        latestRawHands = hands || [];
+
+        const isMirrored = state.facingMode === &quot;user&quot;;
+
+        const alpha = state.smoothing ? 0.38 : 1.0;
+
+
+
+        const detected = latestRawHands.slice(0, 2).map((lm) =&gt; {
+
+          const thumb = mapVideoPointToView(lm[4].x, lm[4].y, isMirrored, optVw, optVh);
+
+          const index = mapVideoPointToView(lm[8].x, lm[8].y, isMirrored, optVw, optVh);
+
           return {
+
             thumb,
+
             index,
+
             cx: (thumb.x + index.x) * 0.5
+
           };
+
         });
 
-        const updateSlot = (slotIdx, d) => {
+
+
+        const updateSlot = (slotIdx, d) =&gt; {
+
           const prev = handSlots[slotIdx];
-          if (prev && ts - prev.lastSeen <= HAND_GRACE_MS) {
+
+          if (state.smoothing &amp;&amp; prev &amp;&amp; (nowMs - prev.lastSeen) &lt;= HAND_GRACE_MS) {
+
             handSlots[slotIdx] = {
-              thumb: { x: lerp(prev.thumb.x, d.thumb.x, 0.42), y: lerp(prev.thumb.y, d.thumb.y, 0.42) },
-              index: { x: lerp(prev.index.x, d.index.x, 0.42), y: lerp(prev.index.y, d.index.y, 0.42) },
-              cx: lerp(prev.cx, d.cx, 0.42),
-              lastSeen: ts
+
+              thumb: { x: lerp(prev.thumb.x, d.thumb.x, alpha), y: lerp(prev.thumb.y, d.thumb.y, alpha) },
+
+              index: { x: lerp(prev.index.x, d.index.x, alpha), y: lerp(prev.index.y, d.index.y, alpha) },
+
+              cx: lerp(prev.cx, d.cx, alpha),
+
+              lastSeen: nowMs
+
             };
+
           } else {
+
+            // Instant 1:1 snap (zero lag)
+
             handSlots[slotIdx] = {
+
               thumb: { x: d.thumb.x, y: d.thumb.y },
+
               index: { x: d.index.x, y: d.index.y },
+
               cx: d.cx,
-              lastSeen: ts
+
+              lastSeen: nowMs
+
             };
+
           }
+
         };
 
-        if (detected.length >= 2) {
-          if (handSlots[0] && handSlots[1]) {
+
+
+        if (detected.length &gt;= 2) {
+
+          if (handSlots[0] &amp;&amp; handSlots[1]) {
+
             const direct = Math.abs(detected[0].cx - handSlots[0].cx) + Math.abs(detected[1].cx - handSlots[1].cx);
+
             const swapped = Math.abs(detected[0].cx - handSlots[1].cx) + Math.abs(detected[1].cx - handSlots[0].cx);
-            if (swapped < direct) {
+
+            if (swapped &lt; direct) {
+
               updateSlot(0, detected[1]);
+
               updateSlot(1, detected[0]);
+
             } else {
+
               updateSlot(0, detected[0]);
+
               updateSlot(1, detected[1]);
+
             }
+
           } else {
-            detected.sort((a, b) => a.cx - b.cx);
+
+            detected.sort((a, b) =&gt; a.cx - b.cx);
+
             updateSlot(0, detected[0]);
+
             updateSlot(1, detected[1]);
+
           }
+
         } else if (detected.length === 1) {
+
           const d = detected[0];
-          if (handSlots[0] && handSlots[1]) {
+
+          if (handSlots[0] &amp;&amp; handSlots[1]) {
+
             const dist0 = Math.abs(d.cx - handSlots[0].cx);
+
             const dist1 = Math.abs(d.cx - handSlots[1].cx);
-            updateSlot(dist0 <= dist1 ? 0 : 1, d);
+
+            updateSlot(dist0 &lt;= dist1 ? 0 : 1, d);
+
           } else if (handSlots[0]) {
+
             updateSlot(0, d);
+
           } else if (handSlots[1]) {
+
             updateSlot(1, d);
+
           } else {
+
             updateSlot(0, d);
+
           }
+
         }
 
-        if (handSlots[0] && ts - handSlots[0].lastSeen > HAND_GRACE_MS) handSlots[0] = null;
-        if (handSlots[1] && ts - handSlots[1].lastSeen > HAND_GRACE_MS) handSlots[1] = null;
+
+
+        if (handSlots[0] &amp;&amp; nowMs - handSlots[0].lastSeen &gt; HAND_GRACE_MS) handSlots[0] = null;
+
+        if (handSlots[1] &amp;&amp; nowMs - handSlots[1].lastSeen &gt; HAND_GRACE_MS) handSlots[1] = null;
+
+
 
         const alive0 = Boolean(handSlots[0]);
+
         const alive1 = Boolean(handSlots[1]);
+
         state.handCount = (alive0 ? 1 : 0) + (alive1 ? 1 : 0);
 
-        if (alive0 && alive1) {
+
+
+        if (alive0 &amp;&amp; alive1) {
+
           targetQuad = [
+
             handSlots[0].index,
+
             handSlots[0].thumb,
+
             handSlots[1].thumb,
+
             handSlots[1].index
+
           ];
+
           smoothSingle = null;
+
         } else if (alive0 || alive1) {
+
           const only = alive0 ? handSlots[0] : handSlots[1];
+
           smoothSingle = [only.thumb, only.index];
+
           targetQuad = null;
+
           smoothQuad = null;
+
         } else {
+
           targetQuad = null;
+
           smoothQuad = null;
+
           smoothSingle = null;
+
         }
+
       }
+
+
 
       // Dynamically load onnxruntime-web CDN script
+
       function loadOrtScript() {
+
         if (window.ort) return Promise.resolve(window.ort);
+
         if (ortLoadPromise) return ortLoadPromise;
-        ortLoadPromise = new Promise((resolve, reject) => {
-          const s = document.createElement("script");
+
+        ortLoadPromise = new Promise((resolve, reject) =&gt; {
+
+          const s = document.createElement(&quot;script&quot;);
+
           s.src = ORT_SCRIPT_URL;
+
           s.async = true;
-          s.crossOrigin = "anonymous";
-          s.onload = () => {
+
+          s.crossOrigin = &quot;anonymous&quot;;
+
+          s.onload = () =&gt; {
+
             if (window.ort) resolve(window.ort);
-            else reject(new Error("ort global missing"));
+
+            else reject(new Error(&quot;ort global missing&quot;));
+
           };
-          s.onerror = () => reject(new Error("Failed to load onnxruntime-web"));
+
+          s.onerror = () =&gt; reject(new Error(&quot;Failed to load onnxruntime-web&quot;));
+
           document.head.appendChild(s);
+
         });
+
         return ortLoadPromise;
+
       }
 
-      // Initialize custom YOLO11n-pose ONNX session (WebGPU -> WASM, single-thread safe)
+
+
+      // Initialize custom YOLO11n-pose ONNX session (WebGPU -&gt; WASM, single-thread safe)
+
       async function loadOnnxModel() {
+
         if (onnxSession) return onnxSession;
 
-        setProgress("در حال دریافت موتور ONNX Runtime...", 22);
+
+
+        setProgress(&quot;در حال دریافت موتور ONNX Runtime...&quot;, 22);
+
         const ort = await loadOrtScript();
+
         ort.env.wasm.wasmPaths = ORT_WASM_PATHS;
+
         // Single-thread safe for Cloudflare Pages without COOP/COEP headers
+
         if (!window.crossOriginIsolated) {
+
           ort.env.wasm.numThreads = 1;
+
         }
 
-        setProgress("در حال بارگذاری مدل اختصاصی best.onnx...", 58);
+
+
+        setProgress(&quot;در حال بارگذاری مدل اختصاصی best.onnx...&quot;, 58);
+
         try {
+
           onnxSession = await ort.InferenceSession.create(ONNX_MODEL_URL, {
-            executionProviders: ["webgpu", "wasm"],
-            graphOptimizationLevel: "all"
+
+            executionProviders: [&quot;webgpu&quot;, &quot;wasm&quot;],
+
+            graphOptimizationLevel: &quot;all&quot;
+
           });
-          state.delegate = "WebGPU/WASM";
+
+          state.delegate = &quot;WebGPU/WASM&quot;;
+
         } catch (gpuErr) {
-          setProgress("در حال آماده‌سازی اجرای WASM روی موبایل...", 78);
+
+          setProgress(&quot;در حال آماده‌سازی اجرای WASM روی موبایل...&quot;, 78);
+
           try {
+
             onnxSession = await ort.InferenceSession.create(ONNX_MODEL_URL, {
-              executionProviders: ["wasm"],
-              graphOptimizationLevel: "all"
+
+              executionProviders: [&quot;wasm&quot;],
+
+              graphOptimizationLevel: &quot;all&quot;
+
             });
-            state.delegate = "WASM";
+
+            state.delegate = &quot;WASM&quot;;
+
           } catch (wasmErr) {
-            const err = new Error("ONNX_MODEL_NOT_FOUND");
+
+            const err = new Error(&quot;ONNX_MODEL_NOT_FOUND&quot;);
+
             err.cause = wasmErr;
+
             throw err;
+
           }
+
         }
-        setProgress("مدل اختصاصی آماده است", 100);
+
+        setProgress(&quot;مدل اختصاصی آماده است&quot;, 100);
+
         return onnxSession;
+
       }
+
+
 
       // Run async non-blocking YOLO11n-pose inference on 320x320 letterboxed frame
+
       function runOnnxInference(ts) {
+
         if (!onnxSession || onnxBusy || !video.videoWidth || !video.videoHeight) return;
+
         onnxBusy = true;
 
+
+
         const vw = video.videoWidth;
+
         const vh = video.videoHeight;
+
         const size = ONNX_INPUT_SIZE;
+
         const scale = Math.min(size / vw, size / vh);
+
         const nw = Math.round(vw * scale);
+
         const nh = Math.round(vh * scale);
+
         const padX = (size - nw) * 0.5;
+
         const padY = (size - nh) * 0.5;
 
+
+
         // Letterbox into 320x320 canvas with standard YOLO neutral gray (114)
-        onnxCtx.fillStyle = "rgb(114, 114, 114)";
+
+        onnxCtx.fillStyle = &quot;rgb(114, 114, 114)&quot;;
+
         onnxCtx.fillRect(0, 0, size, size);
+
         onnxCtx.drawImage(video, padX, padY, nw, nh);
 
-        // Convert RGB bytes -> normalized NCHW Float32Array (zero GC allocation)
+
+
+        // Convert RGB bytes -&gt; normalized NCHW Float32Array (zero GC allocation)
+
         const rgba = onnxCtx.getImageData(0, 0, size, size).data;
+
         const plane = size * size;
+
         const inv255 = 1 / 255;
-        for (let i = 0; i < plane; i++) {
+
+        for (let i = 0; i &lt; plane; i++) {
+
           const p = i * 4;
+
           onnxInputBuf[i] = rgba[p] * inv255;
+
           onnxInputBuf[plane + i] = rgba[p + 1] * inv255;
+
           onnxInputBuf[plane * 2 + i] = rgba[p + 2] * inv255;
+
         }
+
+
 
         const inputName = onnxSession.inputNames[0];
-        const tensor = new window.ort.Tensor("float32", onnxInputBuf, [1, 3, size, size]);
+
+        const tensor = new window.ort.Tensor(&quot;float32&quot;, onnxInputBuf, [1, 3, size, size]);
+
+
 
         onnxSession.run({ [inputName]: tensor })
-          .then((outputs) => {
-            if (!state.running || state.engine !== "onnx") return;
+
+          .then((outputs) =&gt; {
+
+            if (!state.running || state.engine !== &quot;onnx&quot;) return;
+
             const outName = onnxSession.outputNames[0];
+
             const outTensor = outputs[outName];
-            if (outTensor && outTensor.data && outTensor.dims) {
+
+            if (outTensor &amp;&amp; outTensor.data &amp;&amp; outTensor.dims) {
+
+              const onnxConf = Math.max(0.15, state.sensitivity * 0.85);
+
               const hands = decodeYoloPoseHands(
+
                 outTensor.data,
+
                 outTensor.dims,
-                state.sensitivity,
+
+                onnxConf,
+
                 0.45,
+
                 2,
+
                 padX,
+
                 padY,
+
                 nw,
+
                 nh
+
               );
-              applyDetectedHands(hands, performance.now());
+
+              applyDetectedHands(hands, performance.now(), vw, vh);
+
             }
+
           })
-          .catch(() => {
+
+          .catch(() =&gt; {
+
             // Keep rendering smoothly if a single frame fails
+
           })
-          .finally(() => {
+
+          .finally(() =&gt; {
+
             onnxBusy = false;
+
           });
+
       }
 
-      // Initialize MediaPipe HandLandmarker with GPU -> CPU fallback
+
+
+      // Initialize MediaPipe HandLandmarker with GPU -&gt; CPU fallback
+
       async function loadHandLandmarker() {
+
         if (handLandmarker) return handLandmarker;
 
-        setProgress("در حال دریافت کتابخانه بینایی ماشین...", 20);
+
+
+        setProgress(&quot;در حال دریافت کتابخانه بینایی ماشین...&quot;, 20);
+
         const visionMod = await import(MEDIAPIPE_MODULE_URL);
+
         const { FilesetResolver, HandLandmarker } = visionMod;
 
-        setProgress("در حال آماده‌سازی موتور WASM...", 48);
+
+
+        setProgress(&quot;در حال آماده‌سازی موتور WASM...&quot;, 48);
+
         const vision = await FilesetResolver.forVisionTasks(MEDIAPIPE_WASM_URL);
 
-        setProgress("در حال بارگذاری مدل تشخیص دست...", 76);
+
+
+        setProgress(&quot;در حال بارگذاری مدل تشخیص دست...&quot;, 76);
+
         try {
+
           handLandmarker = await HandLandmarker.createFromOptions(vision, {
+
             baseOptions: {
+
               modelAssetPath: HAND_MODEL_URL,
-              delegate: "GPU"
+
+              delegate: &quot;GPU&quot;
+
             },
-            runningMode: "VIDEO",
+
+            runningMode: &quot;VIDEO&quot;,
+
             numHands: 2,
+
             minHandDetectionConfidence: state.sensitivity,
+
             minHandPresenceConfidence: state.sensitivity,
+
             minTrackingConfidence: state.sensitivity
+
           });
-          state.delegate = "GPU";
+
+          state.delegate = &quot;GPU&quot;;
+
         } catch (gpuErr) {
-          setProgress("تغییر به پردازشگر CPU برای سازگاری بهتر...", 86);
+
+          setProgress(&quot;تغییر به پردازشگر CPU برای سازگاری بهتر...&quot;, 86);
+
           handLandmarker = await HandLandmarker.createFromOptions(vision, {
+
             baseOptions: {
+
               modelAssetPath: HAND_MODEL_URL,
-              delegate: "CPU"
+
+              delegate: &quot;CPU&quot;
+
             },
-            runningMode: "VIDEO",
+
+            runningMode: &quot;VIDEO&quot;,
+
             numHands: 2,
+
             minHandDetectionConfidence: state.sensitivity,
+
             minHandPresenceConfidence: state.sensitivity,
+
             minTrackingConfidence: state.sensitivity
+
           });
-          state.delegate = "CPU";
+
+          state.delegate = &quot;CPU&quot;;
+
         }
 
-        setProgress("آماده است", 100);
+
+
+        setProgress(&quot;آماده است&quot;, 100);
+
         return handLandmarker;
+
       }
+
+
 
       function stopCameraStream() {
+
         if (mediaStream) {
-          mediaStream.getTracks().forEach((t) => t.stop());
+
+          mediaStream.getTracks().forEach((t) =&gt; t.stop());
+
           mediaStream = null;
+
         }
+
         video.srcObject = null;
+
       }
+
+
 
       function stopLoop() {
+
         state.running = false;
+
         if (rafId) {
+
           cancelAnimationFrame(rafId);
+
           rafId = 0;
+
         }
+
       }
+
+
 
       function enterStudioUI(isDemo) {
-        startOverlay.classList.add("hidden");
-        topBar.classList.add("visible");
-        bottomDock.classList.add("visible");
+
+        startOverlay.classList.add(&quot;hidden&quot;);
+
+        topBar.classList.add(&quot;visible&quot;);
+
+        bottomDock.classList.add(&quot;visible&quot;);
+
         if (isDemo) {
-          demoBanner.textContent = "حالت آزمایشی فعال است — گوشه‌های قاب را بکشید";
+
+          demoBanner.textContent = &quot;حالت آزمایشی فعال است — گوشه‌های قاب را بکشید&quot;;
+
         }
-        demoBanner.classList.toggle("visible", isDemo);
-        stage.classList.toggle("demo-active", isDemo);
+
+        demoBanner.classList.toggle(&quot;visible&quot;, isDemo);
+
+        stage.classList.toggle(&quot;demo-active&quot;, isDemo);
+
         flipBtn.disabled = isDemo;
+
       }
+
+
 
       function exitToMenu() {
-        if (mediaRecorder && mediaRecorder.state === "recording") {
+
+        if (mediaRecorder &amp;&amp; mediaRecorder.state === &quot;recording&quot;) {
+
           stopRecording();
+
         }
+
         stopLoop();
+
         stopCameraStream();
-        settingsPanel.classList.remove("open");
-        settingsBtn.classList.remove("active");
-        topBar.classList.remove("visible");
-        bottomDock.classList.remove("visible");
-        demoBanner.classList.remove("visible");
-        stage.classList.remove("demo-active", "demo-dragging");
-        startOverlay.classList.remove("hidden");
+
+        settingsPanel.classList.remove(&quot;open&quot;);
+
+        settingsBtn.classList.remove(&quot;active&quot;);
+
+        topBar.classList.remove(&quot;visible&quot;);
+
+        bottomDock.classList.remove(&quot;visible&quot;);
+
+        demoBanner.classList.remove(&quot;visible&quot;);
+
+        stage.classList.remove(&quot;demo-active&quot;, &quot;demo-dragging&quot;);
+
+        startOverlay.classList.remove(&quot;hidden&quot;);
+
         setProgress(null, 0);
-        state.mode = "idle";
+
+        state.mode = &quot;idle&quot;;
+
         state.handCount = 0;
+
         targetQuad = null;
+
         smoothQuad = null;
+
         smoothSingle = null;
+
         handSlots = [null, null];
+
         latestRawHands = [];
+
       }
+
+
 
       function mapCameraErrorPersian(err) {
-        const name = err && err.name ? err.name : "";
-        if (!window.isSecureContext && location.hostname !== "localhost" && location.hostname !== "127.0.0.1") {
-          return "دسترسی به دوربین فقط روی اتصال امن HTTPS یا localhost فعال است. می‌توانید از حالت آزمایشی بدون دوربین استفاده کنید.";
+
+        const name = err &amp;&amp; err.name ? err.name : &quot;&quot;;
+
+        if (!window.isSecureContext &amp;&amp; location.hostname !== &quot;localhost&quot; &amp;&amp; location.hostname !== &quot;127.0.0.1&quot;) {
+
+          return &quot;دسترسی به دوربین فقط روی اتصال امن HTTPS یا localhost فعال است. می‌توانید از حالت آزمایشی بدون دوربین استفاده کنید.&quot;;
+
         }
-        if (name === "NotAllowedError" || name === "PermissionDeniedError") {
-          return "مجوز دسترسی به دوربین رد شد. لطفاً در تنظیمات مرورگر اجازه دوربین را فعال کنید یا وارد حالت آزمایشی شوید.";
+
+        if (name === &quot;NotAllowedError&quot; || name === &quot;PermissionDeniedError&quot;) {
+
+          return &quot;مجوز دسترسی به دوربین رد شد. لطفاً در تنظیمات مرورگر اجازه دوربین را فعال کنید یا وارد حالت آزمایشی شوید.&quot;;
+
         }
-        if (name === "NotFoundError" || name === "DevicesNotFoundError") {
-          return "هیچ دوربینی روی این دستگاه شناسایی نشد. از حالت آزمایشی بدون دوربین استفاده کنید.";
+
+        if (name === &quot;NotFoundError&quot; || name === &quot;DevicesNotFoundError&quot;) {
+
+          return &quot;هیچ دوربینی روی این دستگاه شناسایی نشد. از حالت آزمایشی بدون دوربین استفاده کنید.&quot;;
+
         }
-        if (name === "NotReadableError" || name === "TrackStartError") {
-          return "دوربین در حال حاضر توسط برنامه دیگری استفاده می‌شود. آن را ببندید و دوباره تلاش کنید.";
+
+        if (name === &quot;NotReadableError&quot; || name === &quot;TrackStartError&quot;) {
+
+          return &quot;دوربین در حال حاضر توسط برنامه دیگری استفاده می‌شود. آن را ببندید و دوباره تلاش کنید.&quot;;
+
         }
-        return "امکان راه‌اندازی دوربین یا مدل ردیابی وجود نداشت. اتصال اینترنت را بررسی کنید یا حالت آزمایشی را امتحان کنید.";
+
+        return &quot;امکان راه‌اندازی دوربین یا مدل ردیابی وجود نداشت. اتصال اینترنت را بررسی کنید یا حالت آزمایشی را امتحان کنید.&quot;;
+
       }
+
+
 
       async function openCameraStream(facingMode) {
+
         if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-          throw new Error("getUserMedia unavailable");
+
+          throw new Error(&quot;getUserMedia unavailable&quot;);
+
         }
+
         const idealW = isMobileDevice ? 640 : 960;
+
         const idealH = isMobileDevice ? 360 : 540;
+
         const primaryConstraints = {
+
           audio: false,
+
           video: {
+
             facingMode: { ideal: facingMode },
+
             width: { ideal: idealW },
+
             height: { ideal: idealH }
+
           }
+
         };
+
         let stream;
+
         try {
+
           stream = await navigator.mediaDevices.getUserMedia(primaryConstraints);
+
         } catch (firstErr) {
+
           // Fallback to lighter 640x480 stream if device rejects 960x540
-          if (firstErr && (firstErr.name === "NotAllowedError" || firstErr.name === "PermissionDeniedError")) {
+
+          if (firstErr &amp;&amp; (firstErr.name === &quot;NotAllowedError&quot; || firstErr.name === &quot;PermissionDeniedError&quot;)) {
+
             throw firstErr;
+
           }
+
           stream = await navigator.mediaDevices.getUserMedia({
+
             audio: false,
+
             video: {
+
               facingMode: { ideal: facingMode },
+
               width: { ideal: 640 },
+
               height: { ideal: 480 }
+
             }
+
           });
+
         }
+
         video.srcObject = stream;
+
         await video.play();
+
         return stream;
+
       }
+
+
 
       function syncEngineUI() {
-        const isOnnx = state.engine === "onnx";
-        engineVal.textContent = isOnnx ? "best.onnx" : "MediaPipe";
-        engineBadge.textContent = isOnnx ? "ONNX" : "MP";
-        engineGroup.querySelectorAll(".seg-btn").forEach((el) => {
-          const active = el.getAttribute("data-engine") === state.engine;
-          el.classList.toggle("active", active);
-          el.setAttribute("aria-checked", active ? "true" : "false");
+
+        const isOnnx = state.engine === &quot;onnx&quot;;
+
+        engineVal.textContent = isOnnx ? &quot;best.onnx&quot; : &quot;MediaPipe&quot;;
+
+        engineBadge.textContent = isOnnx ? &quot;ONNX&quot; : &quot;MP&quot;;
+
+        engineGroup.querySelectorAll(&quot;.seg-btn&quot;).forEach((el) =&gt; {
+
+          const active = el.getAttribute(&quot;data-engine&quot;) === state.engine;
+
+          el.classList.toggle(&quot;active&quot;, active);
+
+          el.setAttribute(&quot;aria-checked&quot;, active ? &quot;true&quot; : &quot;false&quot;);
+
         });
+
       }
+
+
 
       async function switchEngine(nextEngine) {
+
         if (state.engine === nextEngine) return;
+
         state.engine = nextEngine;
+
         syncEngineUI();
+
         targetQuad = null;
+
         smoothQuad = null;
+
         smoothSingle = null;
+
         handSlots = [null, null];
+
         latestRawHands = [];
+
         lastVideoTime = -1;
 
-        if (state.mode === "camera") {
+
+
+        if (state.mode === &quot;camera&quot;) {
+
           try {
-            showToast(nextEngine === "onnx" ? "در حال بارگذاری best.onnx..." : "در حال بارگذاری MediaPipe...");
-            if (nextEngine === "onnx") {
+
+            showToast(nextEngine === &quot;onnx&quot; ? &quot;در حال بارگذاری best.onnx...&quot; : &quot;در حال بارگذاری MediaPipe...&quot;);
+
+            if (nextEngine === &quot;onnx&quot;) {
+
               await loadOnnxModel();
-              showToast("مدل اختصاصی best.onnx فعال شد");
+
+              showToast(&quot;مدل اختصاصی best.onnx فعال شد&quot;);
+
             } else {
+
               await loadHandLandmarker();
-              showToast("MediaPipe فعال شد");
+
+              showToast(&quot;MediaPipe فعال شد&quot;);
+
             }
+
           } catch (err) {
-            if (nextEngine === "onnx") {
-              showToast("فایل best.onnx پیدا نشد — برگشت به MediaPipe");
-              state.engine = "mediapipe";
+
+            if (nextEngine === &quot;onnx&quot;) {
+
+              showToast(&quot;فایل best.onnx پیدا نشد — برگشت به MediaPipe&quot;);
+
+              state.engine = &quot;mediapipe&quot;;
+
               syncEngineUI();
-              if (!handLandmarker) await loadHandLandmarker().catch(() => {});
+
+              if (!handLandmarker) await loadHandLandmarker().catch(() =&gt; {});
+
             } else {
-              showToast("بارگذاری موتور انجام نشد");
+
+              showToast(&quot;بارگذاری موتور انجام نشد&quot;);
+
             }
+
           }
+
         }
+
       }
+
+
 
       async function startCameraMode() {
-        setError("");
-        fallbackMpBtn.style.display = "none";
+
+        setError(&quot;&quot;);
+
+        fallbackMpBtn.style.display = &quot;none&quot;;
+
         startCamBtn.disabled = true;
+
         startDemoBtn.disabled = true;
 
+
+
         try {
-          setProgress("در حال درخواست دسترسی به دوربین...", 10);
+
+          setProgress(&quot;در حال درخواست دسترسی به دوربین...&quot;, 10);
+
           stopCameraStream();
+
           mediaStream = await openCameraStream(state.facingMode);
-          if (state.engine === "onnx") {
+
+          if (state.engine === &quot;onnx&quot;) {
+
             await loadOnnxModel();
+
           } else {
+
             await loadHandLandmarker();
+
           }
+
+
 
           syncEngineUI();
-          state.mode = "camera";
+
+          state.mode = &quot;camera&quot;;
+
           state.running = true;
+
           lastVideoTime = -1;
+
           fpsLastTs = performance.now();
+
           fpsFrames = 0;
 
+
+
           enterStudioUI(false);
+
           setProgress(null, 0);
+
           rafId = requestAnimationFrame(renderFrame);
+
         } catch (err) {
+
           stopCameraStream();
+
           setProgress(null, 0);
-          if (err && err.message === "ONNX_MODEL_NOT_FOUND") {
-            setError("فایل best.onnx در کنار index.html پیدا نشد. لطفاً آن را در همان پوشه قرار دهید یا با MediaPipe اجرا کنید.");
-            fallbackMpBtn.style.display = "inline-flex";
+
+          if (err &amp;&amp; err.message === &quot;ONNX_MODEL_NOT_FOUND&quot;) {
+
+            setError(&quot;فایل best.onnx در کنار index.html پیدا نشد. لطفاً آن را در همان پوشه قرار دهید یا با MediaPipe اجرا کنید.&quot;);
+
+            fallbackMpBtn.style.display = &quot;inline-flex&quot;;
+
           } else {
+
             setError(mapCameraErrorPersian(err));
+
           }
+
         } finally {
+
           startCamBtn.disabled = false;
+
           startDemoBtn.disabled = false;
+
         }
+
       }
+
+
 
       function startDemoMode() {
-        setError("");
+
+        setError(&quot;&quot;);
+
         setProgress(null, 0);
+
         stopCameraStream();
-        state.mode = "demo";
+
+        state.mode = &quot;demo&quot;;
+
         state.running = true;
+
         fpsLastTs = performance.now();
+
         fpsFrames = 0;
+
         enterStudioUI(true);
+
         rafId = requestAnimationFrame(renderFrame);
+
       }
+
+
 
       async function flipCamera() {
-        if (state.mode !== "camera") return;
-        const nextMode = state.facingMode === "user" ? "environment" : "user";
+
+        if (state.mode !== &quot;camera&quot;) return;
+
+        const nextMode = state.facingMode === &quot;user&quot; ? &quot;environment&quot; : &quot;user&quot;;
+
         flipBtn.disabled = true;
+
         try {
+
           const oldStream = mediaStream;
+
           const nextStream = await openCameraStream(nextMode);
-          if (oldStream) oldStream.getTracks().forEach((t) => t.stop());
+
+          if (oldStream) oldStream.getTracks().forEach((t) =&gt; t.stop());
+
           mediaStream = nextStream;
+
           state.facingMode = nextMode;
+
           targetQuad = null;
+
           smoothQuad = null;
+
           smoothSingle = null;
+
           handSlots = [null, null];
+
           lastVideoTime = -1;
-          showToast(nextMode === "user" ? "دوربین سلفی فعال شد" : "دوربین عقب فعال شد");
+
+          showToast(nextMode === &quot;user&quot; ? &quot;دوربین سلفی فعال شد&quot; : &quot;دوربین عقب فعال شد&quot;);
+
         } catch (_) {
-          showToast("تغییر دوربین در این دستگاه پشتیبانی نشد");
+
+          showToast(&quot;تغییر دوربین در این دستگاه پشتیبانی نشد&quot;);
+
         } finally {
+
           flipBtn.disabled = false;
+
         }
+
       }
+
+
 
       // Snapshot PNG download with crisp flash feedback
-      function takeSnapshot() {
-        if (!state.running) return;
-        flash.classList.add("active");
-        setTimeout(() => flash.classList.remove("active"), 70);
 
-        const ts = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
-        const link = document.createElement("a");
-        link.download = "hand-portal-" + ts + ".png";
-        link.href = stage.toDataURL("image/png");
+      function takeSnapshot() {
+
+        if (!state.running) return;
+
+        flash.classList.add(&quot;active&quot;);
+
+        setTimeout(() =&gt; flash.classList.remove(&quot;active&quot;), 70);
+
+
+
+        const ts = new Date().toISOString().replace(/[:.]/g, &quot;-&quot;).slice(0, 19);
+
+        const link = document.createElement(&quot;a&quot;);
+
+        link.download = &quot;hand-portal-&quot; + ts + &quot;.png&quot;;
+
+        link.href = stage.toDataURL(&quot;image/png&quot;);
+
         document.body.appendChild(link);
+
         link.click();
+
         document.body.removeChild(link);
-        showToast("تصویر ذخیره شد");
+
+        showToast(&quot;تصویر ذخیره شد&quot;);
+
       }
+
+
 
       // Video clip recording via canvas.captureStream(30)
+
       function formatDuration(ms) {
+
         const s = Math.floor(ms / 1000);
-        const mm = String(Math.floor(s / 60)).padStart(2, "0");
-        const ss = String(s % 60).padStart(2, "0");
-        return mm + ":" + ss;
+
+        const mm = String(Math.floor(s / 60)).padStart(2, &quot;0&quot;);
+
+        const ss = String(s % 60).padStart(2, &quot;0&quot;);
+
+        return mm + &quot;:&quot; + ss;
+
       }
+
+
 
       function pickSupportedMime() {
-        if (typeof MediaRecorder === "undefined") return "";
+
+        if (typeof MediaRecorder === &quot;undefined&quot;) return &quot;&quot;;
+
         const types = [
-          "video/webm;codecs=vp9",
-          "video/webm;codecs=vp8",
-          "video/webm",
-          "video/mp4"
+
+          &quot;video/webm;codecs=vp9&quot;,
+
+          &quot;video/webm;codecs=vp8&quot;,
+
+          &quot;video/webm&quot;,
+
+          &quot;video/mp4&quot;
+
         ];
-        for (let i = 0; i < types.length; i++) {
-          if (MediaRecorder.isTypeSupported && MediaRecorder.isTypeSupported(types[i])) {
+
+        for (let i = 0; i &lt; types.length; i++) {
+
+          if (MediaRecorder.isTypeSupported &amp;&amp; MediaRecorder.isTypeSupported(types[i])) {
+
             return types[i];
+
           }
+
         }
-        return "";
+
+        return &quot;&quot;;
+
       }
+
+
 
       function startRecording() {
-        if (!state.running || typeof stage.captureStream !== "function" || typeof MediaRecorder === "undefined") {
-          showToast("ضبط ویدیو در این مرورگر پشتیبانی نمی‌شود");
+
+        if (!state.running || typeof stage.captureStream !== &quot;function&quot; || typeof MediaRecorder === &quot;undefined&quot;) {
+
+          showToast(&quot;ضبط ویدیو در این مرورگر پشتیبانی نمی‌شود&quot;);
+
           return;
+
         }
+
         try {
+
           const stream = stage.captureStream(30);
+
           const mimeType = pickSupportedMime();
+
           recordedChunks = [];
+
           mediaRecorder = mimeType
+
             ? new MediaRecorder(stream, { mimeType })
+
             : new MediaRecorder(stream);
 
-          mediaRecorder.ondataavailable = (ev) => {
-            if (ev.data && ev.data.size > 0) recordedChunks.push(ev.data);
+
+
+          mediaRecorder.ondataavailable = (ev) =&gt; {
+
+            if (ev.data &amp;&amp; ev.data.size &gt; 0) recordedChunks.push(ev.data);
+
           };
-          mediaRecorder.onstop = () => {
-            const actualType = (mediaRecorder && mediaRecorder.mimeType) || mimeType || "video/webm";
-            const ext = actualType.includes("mp4") ? "mp4" : "webm";
+
+          mediaRecorder.onstop = () =&gt; {
+
+            const actualType = (mediaRecorder &amp;&amp; mediaRecorder.mimeType) || mimeType || &quot;video/webm&quot;;
+
+            const ext = actualType.includes(&quot;mp4&quot;) ? &quot;mp4&quot; : &quot;webm&quot;;
+
             const blob = new Blob(recordedChunks, { type: actualType });
+
             const url = URL.createObjectURL(blob);
-            const ts = new Date().toISOString().replace(/[:.]/g, "-").slice(0, 19);
-            const a = document.createElement("a");
+
+            const ts = new Date().toISOString().replace(/[:.]/g, &quot;-&quot;).slice(0, 19);
+
+            const a = document.createElement(&quot;a&quot;);
+
             a.href = url;
-            a.download = "hand-portal-" + ts + "." + ext;
+
+            a.download = &quot;hand-portal-&quot; + ts + &quot;.&quot; + ext;
+
             document.body.appendChild(a);
+
             a.click();
+
             document.body.removeChild(a);
-            setTimeout(() => URL.revokeObjectURL(url), 4000);
-            showToast("ویدیو دانلود شد");
+
+            setTimeout(() =&gt; URL.revokeObjectURL(url), 4000);
+
+            showToast(&quot;ویدیو دانلود شد&quot;);
+
           };
+
+
 
           mediaRecorder.start(200);
+
           recStartTime = performance.now();
-          recTimer.textContent = "00:00";
-          recPill.classList.add("active");
-          recordBtn.classList.add("recording");
-          recordIcon.innerHTML = '<rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" stroke="none" />';
-          recInterval = setInterval(() => {
+
+          recTimer.textContent = &quot;00:00&quot;;
+
+          recPill.classList.add(&quot;active&quot;);
+
+          recordBtn.classList.add(&quot;recording&quot;);
+
+          recordIcon.innerHTML = &#39;&lt;rect x=&quot;7&quot; y=&quot;7&quot; width=&quot;10&quot; height=&quot;10&quot; rx=&quot;2&quot; fill=&quot;currentColor&quot; stroke=&quot;none&quot; /&gt;&#39;;
+
+          recInterval = setInterval(() =&gt; {
+
             recTimer.textContent = formatDuration(performance.now() - recStartTime);
+
           }, 250);
+
         } catch (_) {
-          showToast("شروع ضبط ویدیو ناموفق بود");
+
+          showToast(&quot;شروع ضبط ویدیو ناموفق بود&quot;);
+
         }
+
       }
+
+
 
       function stopRecording() {
+
         clearInterval(recInterval);
-        recPill.classList.remove("active");
-        recordBtn.classList.remove("recording");
-        recordIcon.innerHTML = '<circle cx="12" cy="12" r="8" /><circle cx="12" cy="12" r="3" fill="currentColor" stroke="none" />';
-        if (mediaRecorder && mediaRecorder.state === "recording") {
+
+        recPill.classList.remove(&quot;active&quot;);
+
+        recordBtn.classList.remove(&quot;recording&quot;);
+
+        recordIcon.innerHTML = &#39;&lt;circle cx=&quot;12&quot; cy=&quot;12&quot; r=&quot;8&quot; /&gt;&lt;circle cx=&quot;12&quot; cy=&quot;12&quot; r=&quot;3&quot; fill=&quot;currentColor&quot; stroke=&quot;none&quot; /&gt;&#39;;
+
+        if (mediaRecorder &amp;&amp; mediaRecorder.state === &quot;recording&quot;) {
+
           mediaRecorder.stop();
+
         }
+
       }
+
+
 
       function toggleRecording() {
-        if (mediaRecorder && mediaRecorder.state === "recording") {
+
+        if (mediaRecorder &amp;&amp; mediaRecorder.state === &quot;recording&quot;) {
+
           stopRecording();
+
         } else {
+
           startRecording();
+
         }
+
       }
+
+
 
       // Pointer dragging for Demo mode 4 corner handles
+
       function getPointerPos(ev) {
+
         const rect = stage.getBoundingClientRect();
+
         return {
+
           x: ev.clientX - rect.left,
+
           y: ev.clientY - rect.top
+
         };
+
       }
 
-      stage.addEventListener("pointerdown", (ev) => {
-        if (state.mode !== "demo") return;
+
+
+      stage.addEventListener(&quot;pointerdown&quot;, (ev) =&gt; {
+
+        if (state.mode !== &quot;demo&quot;) return;
+
         const pos = getPointerPos(ev);
+
         let bestIdx = -1;
+
         let bestDist = 38;
-        for (let i = 0; i < demoCorners.length; i++) {
+
+        for (let i = 0; i &lt; demoCorners.length; i++) {
+
           const cx = demoCorners[i].x * viewW;
+
           const cy = demoCorners[i].y * viewH;
+
           const d = Math.hypot(pos.x - cx, pos.y - cy);
-          if (d < bestDist) {
+
+          if (d &lt; bestDist) {
+
             bestDist = d;
+
             bestIdx = i;
+
           }
+
         }
+
         if (bestIdx !== -1) {
+
           draggingCornerIdx = bestIdx;
-          stage.classList.add("demo-dragging");
+
+          stage.classList.add(&quot;demo-dragging&quot;);
+
           try { stage.setPointerCapture(ev.pointerId); } catch (_) {}
+
         }
+
       });
 
-      stage.addEventListener("pointermove", (ev) => {
-        if (state.mode !== "demo" || draggingCornerIdx === -1) return;
+
+
+      stage.addEventListener(&quot;pointermove&quot;, (ev) =&gt; {
+
+        if (state.mode !== &quot;demo&quot; || draggingCornerIdx === -1) return;
+
         const pos = getPointerPos(ev);
+
         demoCorners[draggingCornerIdx] = {
+
           x: Math.max(0.03, Math.min(0.97, pos.x / viewW)),
+
           y: Math.max(0.04, Math.min(0.96, pos.y / viewH))
+
         };
+
       });
+
+
 
       function endDrag() {
+
         if (draggingCornerIdx !== -1) {
+
           draggingCornerIdx = -1;
-          stage.classList.remove("demo-dragging");
+
+          stage.classList.remove(&quot;demo-dragging&quot;);
+
         }
+
       }
 
-      stage.addEventListener("pointerup", endDrag);
-      stage.addEventListener("pointercancel", endDrag);
+
+
+      stage.addEventListener(&quot;pointerup&quot;, endDrag);
+
+      stage.addEventListener(&quot;pointercancel&quot;, endDrag);
+
+
 
       // UI bindings
-      startCamBtn.addEventListener("click", startCameraMode);
-      startDemoBtn.addEventListener("click", startDemoMode);
-      flipBtn.addEventListener("click", flipCamera);
-      homeBtn.addEventListener("click", exitToMenu);
-      snapBtn.addEventListener("click", takeSnapshot);
-      recordBtn.addEventListener("click", toggleRecording);
 
-      filterStrip.addEventListener("click", (ev) => {
-        const chip = ev.target.closest(".filter-chip");
+      startCamBtn.addEventListener(&quot;click&quot;, startCameraMode);
+
+      startDemoBtn.addEventListener(&quot;click&quot;, startDemoMode);
+
+      flipBtn.addEventListener(&quot;click&quot;, flipCamera);
+
+      homeBtn.addEventListener(&quot;click&quot;, exitToMenu);
+
+      snapBtn.addEventListener(&quot;click&quot;, takeSnapshot);
+
+      recordBtn.addEventListener(&quot;click&quot;, toggleRecording);
+
+
+
+      filterStrip.addEventListener(&quot;click&quot;, (ev) =&gt; {
+
+        const chip = ev.target.closest(&quot;.filter-chip&quot;);
+
         if (!chip) return;
-        const filter = chip.getAttribute("data-filter");
+
+        const filter = chip.getAttribute(&quot;data-filter&quot;);
+
         if (!filter) return;
+
         state.filter = filter;
-        filterStrip.querySelectorAll(".filter-chip").forEach((el) => {
+
+        filterStrip.querySelectorAll(&quot;.filter-chip&quot;).forEach((el) =&gt; {
+
           const active = el === chip;
-          el.classList.toggle("active", active);
-          el.setAttribute("aria-selected", active ? "true" : "false");
+
+          el.classList.toggle(&quot;active&quot;, active);
+
+          el.setAttribute(&quot;aria-selected&quot;, active ? &quot;true&quot; : &quot;false&quot;);
+
         });
+
       });
+
+
 
       function toggleSettings(forceOpen) {
-        const open = typeof forceOpen === "boolean"
+
+        const open = typeof forceOpen === &quot;boolean&quot;
+
           ? forceOpen
-          : !settingsPanel.classList.contains("open");
-        settingsPanel.classList.toggle("open", open);
-        settingsBtn.classList.toggle("active", open);
+
+          : !settingsPanel.classList.contains(&quot;open&quot;);
+
+        settingsPanel.classList.toggle(&quot;open&quot;, open);
+
+        settingsBtn.classList.toggle(&quot;active&quot;, open);
+
       }
 
-      settingsBtn.addEventListener("click", () => toggleSettings());
-      closeSettingsBtn.addEventListener("click", () => toggleSettings(false));
 
-      engineGroup.addEventListener("click", (ev) => {
-        const btn = ev.target.closest(".seg-btn");
-        if (!btn) return;
-        const eng = btn.getAttribute("data-engine");
-        if (eng === "onnx" || eng === "mediapipe") {
-          switchEngine(eng);
+
+      settingsBtn.addEventListener(&quot;click&quot;, () =&gt; toggleSettings());
+
+      closeSettingsBtn.addEventListener(&quot;click&quot;, () =&gt; toggleSettings(false));
+
+
+
+      engineBadge.addEventListener(&quot;click&quot;, () =&gt; {
+
+        const next = state.engine === &quot;onnx&quot; ? &quot;mediapipe&quot; : &quot;onnx&quot;;
+
+        switchEngine(next);
+
+      });
+
+
+
+      function toggleSmoothingMode() {
+
+        state.smoothing = !state.smoothing;
+
+        toggleSmoothSwitch.classList.toggle(&quot;on&quot;, state.smoothing);
+
+        toggleSmoothRow.setAttribute(&quot;aria-checked&quot;, state.smoothing ? &quot;true&quot; : &quot;false&quot;);
+
+        showToast(state.smoothing ? &quot;نرم‌سازی حرکت فعال شد&quot; : &quot;ردیابی آنی (بدون تاخیر) فعال شد&quot;);
+
+      }
+
+
+
+      toggleSmoothRow.addEventListener(&quot;click&quot;, toggleSmoothingMode);
+
+      toggleSmoothRow.addEventListener(&quot;keydown&quot;, (ev) =&gt; {
+
+        if (ev.key === &quot;Enter&quot; || ev.key === &quot; &quot;) {
+
+          ev.preventDefault();
+
+          toggleSmoothingMode();
+
         }
+
       });
 
-      fallbackMpBtn.addEventListener("click", () => {
-        state.engine = "mediapipe";
-        syncEngineUI();
-        fallbackMpBtn.style.display = "none";
-        startCameraMode();
+
+
+      engineGroup.addEventListener(&quot;click&quot;, (ev) =&gt; {
+
+        const btn = ev.target.closest(&quot;.seg-btn&quot;);
+
+        if (!btn) return;
+
+        const eng = btn.getAttribute(&quot;data-engine&quot;);
+
+        if (eng === &quot;onnx&quot; || eng === &quot;mediapipe&quot;) {
+
+          switchEngine(eng);
+
+        }
+
       });
+
+
+
+      fallbackMpBtn.addEventListener(&quot;click&quot;, () =&gt; {
+
+        state.engine = &quot;mediapipe&quot;;
+
+        syncEngineUI();
+
+        fallbackMpBtn.style.display = &quot;none&quot;;
+
+        startCameraMode();
+
+      });
+
+
 
       function toggleSkeletonOverlay() {
+
         state.showSkeleton = !state.showSkeleton;
-        toggleSkeletonSwitch.classList.toggle("on", state.showSkeleton);
-        toggleSkeletonRow.setAttribute("aria-checked", state.showSkeleton ? "true" : "false");
+
+        toggleSkeletonSwitch.classList.toggle(&quot;on&quot;, state.showSkeleton);
+
+        toggleSkeletonRow.setAttribute(&quot;aria-checked&quot;, state.showSkeleton ? &quot;true&quot; : &quot;false&quot;);
+
       }
 
-      toggleSkeletonRow.addEventListener("click", toggleSkeletonOverlay);
-      toggleSkeletonRow.addEventListener("keydown", (ev) => {
-        if (ev.key === "Enter" || ev.key === " ") {
+
+
+      toggleSkeletonRow.addEventListener(&quot;click&quot;, toggleSkeletonOverlay);
+
+      toggleSkeletonRow.addEventListener(&quot;keydown&quot;, (ev) =&gt; {
+
+        if (ev.key === &quot;Enter&quot; || ev.key === &quot; &quot;) {
+
           ev.preventDefault();
+
           toggleSkeletonOverlay();
+
         }
+
       });
 
-      sensitivityGroup.addEventListener("click", (ev) => {
-        const btn = ev.target.closest(".seg-btn");
+
+
+      sensitivityGroup.addEventListener(&quot;click&quot;, (ev) =&gt; {
+
+        const btn = ev.target.closest(&quot;.seg-btn&quot;);
+
         if (!btn) return;
-        const val = parseFloat(btn.getAttribute("data-sens"));
+
+        const val = parseFloat(btn.getAttribute(&quot;data-sens&quot;));
+
         if (!Number.isFinite(val)) return;
+
         state.sensitivity = val;
+
         sensitivityVal.textContent = val.toFixed(2);
-        sensitivityGroup.querySelectorAll(".seg-btn").forEach((el) => {
+
+        sensitivityGroup.querySelectorAll(&quot;.seg-btn&quot;).forEach((el) =&gt; {
+
           const active = el === btn;
-          el.classList.toggle("active", active);
-          el.setAttribute("aria-checked", active ? "true" : "false");
+
+          el.classList.toggle(&quot;active&quot;, active);
+
+          el.setAttribute(&quot;aria-checked&quot;, active ? &quot;true&quot; : &quot;false&quot;);
+
         });
-        if (handLandmarker && typeof handLandmarker.setOptions === "function") {
+
+        if (handLandmarker &amp;&amp; typeof handLandmarker.setOptions === &quot;function&quot;) {
+
           try {
+
             handLandmarker.setOptions({
+
               minHandDetectionConfidence: val,
+
               minHandPresenceConfidence: val,
+
               minTrackingConfidence: val
+
             });
-            showToast("حساسیت تشخیص به‌روز شد");
+
+            showToast(&quot;حساسیت تشخیص به‌روز شد&quot;);
+
           } catch (_) {
-            showToast("تغییر حساسیت در این لحظه انجام نشد");
+
+            showToast(&quot;تغییر حساسیت در این لحظه انجام نشد&quot;);
+
           }
+
         }
+
       });
 
-      intensitySlider.addEventListener("input", () => {
+
+
+      intensitySlider.addEventListener(&quot;input&quot;, () =&gt; {
+
         const v = Number(intensitySlider.value);
+
         state.intensity = v / 100;
-        intensityVal.textContent = v + "%";
+
+        intensityVal.textContent = v + &quot;%&quot;;
+
       });
 
-      strokeSlider.addEventListener("input", () => {
+
+
+      strokeSlider.addEventListener(&quot;input&quot;, () =&gt; {
+
         const v = Number(strokeSlider.value);
+
         state.strokeWidth = v;
-        strokeVal.textContent = v.toFixed(1) + "px";
+
+        strokeVal.textContent = v.toFixed(1) + &quot;px&quot;;
+
       });
+
+
 
       function toggleTurboMode() {
+
         state.turbo = !state.turbo;
-        toggleTurboSwitch.classList.toggle("on", state.turbo);
-        toggleTurboRow.setAttribute("aria-checked", state.turbo ? "true" : "false");
+
+        toggleTurboSwitch.classList.toggle(&quot;on&quot;, state.turbo);
+
+        toggleTurboRow.setAttribute(&quot;aria-checked&quot;, state.turbo ? &quot;true&quot; : &quot;false&quot;);
+
         resizeCanvas();
-        showToast(state.turbo ? "حالت سریع (Turbo) فعال شد" : "حالت کیفیت بالا فعال شد");
+
+        showToast(state.turbo ? &quot;حالت سریع (Turbo) فعال شد&quot; : &quot;حالت کیفیت بالا فعال شد&quot;);
+
       }
+
+
 
       function toggleBlurOutside() {
+
         state.blurOutside = !state.blurOutside;
-        toggleBlurSwitch.classList.toggle("on", state.blurOutside);
-        toggleBlurRow.setAttribute("aria-checked", state.blurOutside ? "true" : "false");
+
+        toggleBlurSwitch.classList.toggle(&quot;on&quot;, state.blurOutside);
+
+        toggleBlurRow.setAttribute(&quot;aria-checked&quot;, state.blurOutside ? &quot;true&quot; : &quot;false&quot;);
+
       }
+
+
 
       function toggleFocusOutside() {
+
         state.focusOutside = !state.focusOutside;
-        toggleFocusSwitch.classList.toggle("on", state.focusOutside);
-        toggleFocusRow.setAttribute("aria-checked", state.focusOutside ? "true" : "false");
+
+        toggleFocusSwitch.classList.toggle(&quot;on&quot;, state.focusOutside);
+
+        toggleFocusRow.setAttribute(&quot;aria-checked&quot;, state.focusOutside ? &quot;true&quot; : &quot;false&quot;);
+
       }
+
+
 
       function toggleBorderVisible() {
+
         state.showBorder = !state.showBorder;
-        toggleBorderSwitch.classList.toggle("on", state.showBorder);
-        toggleBorderRow.setAttribute("aria-checked", state.showBorder ? "true" : "false");
+
+        toggleBorderSwitch.classList.toggle(&quot;on&quot;, state.showBorder);
+
+        toggleBorderRow.setAttribute(&quot;aria-checked&quot;, state.showBorder ? &quot;true&quot; : &quot;false&quot;);
+
       }
 
-      toggleTurboRow.addEventListener("click", toggleTurboMode);
-      toggleTurboRow.addEventListener("keydown", (ev) => {
-        if (ev.key === "Enter" || ev.key === " ") {
+
+
+      toggleTurboRow.addEventListener(&quot;click&quot;, toggleTurboMode);
+
+      toggleTurboRow.addEventListener(&quot;keydown&quot;, (ev) =&gt; {
+
+        if (ev.key === &quot;Enter&quot; || ev.key === &quot; &quot;) {
+
           ev.preventDefault();
+
           toggleTurboMode();
+
         }
+
       });
 
-      toggleBlurRow.addEventListener("click", toggleBlurOutside);
-      toggleBlurRow.addEventListener("keydown", (ev) => {
-        if (ev.key === "Enter" || ev.key === " ") {
+
+
+      toggleBlurRow.addEventListener(&quot;click&quot;, toggleBlurOutside);
+
+      toggleBlurRow.addEventListener(&quot;keydown&quot;, (ev) =&gt; {
+
+        if (ev.key === &quot;Enter&quot; || ev.key === &quot; &quot;) {
+
           ev.preventDefault();
+
           toggleBlurOutside();
+
         }
+
       });
 
-      toggleFocusRow.addEventListener("click", toggleFocusOutside);
-      toggleFocusRow.addEventListener("keydown", (ev) => {
-        if (ev.key === "Enter" || ev.key === " ") {
+
+
+      toggleFocusRow.addEventListener(&quot;click&quot;, toggleFocusOutside);
+
+      toggleFocusRow.addEventListener(&quot;keydown&quot;, (ev) =&gt; {
+
+        if (ev.key === &quot;Enter&quot; || ev.key === &quot; &quot;) {
+
           ev.preventDefault();
+
           toggleFocusOutside();
+
         }
+
       });
 
-      toggleBorderRow.addEventListener("click", toggleBorderVisible);
-      toggleBorderRow.addEventListener("keydown", (ev) => {
-        if (ev.key === "Enter" || ev.key === " ") {
+
+
+      toggleBorderRow.addEventListener(&quot;click&quot;, toggleBorderVisible);
+
+      toggleBorderRow.addEventListener(&quot;keydown&quot;, (ev) =&gt; {
+
+        if (ev.key === &quot;Enter&quot; || ev.key === &quot; &quot;) {
+
           ev.preventDefault();
+
           toggleBorderVisible();
+
         }
+
       });
+
+
 
       // Clean up resources on unload
-      window.addEventListener("beforeunload", () => {
+
+      window.addEventListener(&quot;beforeunload&quot;, () =&gt; {
+
         stopLoop();
+
         stopCameraStream();
+
       });
+
     })();
-  </script>
-</body>
-</html>
+
+  &lt;/script&gt;
+
+&lt;/body&gt;
+
+&lt;/html&gt;
+
