@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#09090B" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>قاب لنز دست v6 | ONNX + MediaPipe Studio</title>
+  <title>قاب لنز دست v7 | ONNX + MediaPipe + Cloudflare</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
@@ -617,7 +617,7 @@
     }
 
     .start-card {
-      width: min(400px, 100%);
+      width: min(430px, 100%);
       display: flex;
       flex-direction: column;
       align-items: center;
@@ -674,6 +674,137 @@
       display: grid;
       grid-template-columns: repeat(2, 1fr);
       gap: 8px;
+    }
+
+    .cf-toggle-box {
+      width: 100%;
+      margin-bottom: 16px;
+      padding: 10px 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.025);
+      text-align: right;
+      transition: border-color 160ms ease, background-color 160ms ease;
+    }
+
+    .cf-toggle-box.active {
+      border-color: rgba(255, 255, 255, 0.48);
+      background: rgba(255, 255, 255, 0.06);
+    }
+
+    .cf-toggle-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      cursor: pointer;
+    }
+
+    .cf-toggle-title {
+      font-size: 12px;
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    .cf-toggle-sub {
+      font-size: 10.5px;
+      color: var(--text-dim);
+      margin-top: 2px;
+    }
+
+    .cf-input-wrap {
+      margin-top: 10px;
+      display: none;
+      flex-direction: column;
+      gap: 5px;
+      text-align: right;
+    }
+
+    .cf-input-wrap.visible {
+      display: flex;
+    }
+
+    .cf-input-label {
+      font-size: 10.5px;
+      color: var(--text-muted);
+    }
+
+    .cf-input {
+      width: 100%;
+      height: 36px;
+      padding: 0 10px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.04);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 11.5px;
+      direction: ltr;
+      text-align: left;
+      outline: none;
+      transition: border-color 150ms ease, background-color 150ms ease;
+    }
+
+    .cf-input:focus {
+      border-color: var(--border-strong);
+      background: rgba(255, 255, 255, 0.07);
+    }
+
+    .cf-input::placeholder {
+      color: var(--text-dim);
+    }
+
+    /* Compact translucent Latency HUD (visible in CF mode) */
+    .latency-hud {
+      position: fixed;
+      top: calc(56px + var(--safe-top));
+      right: calc(14px + var(--safe-right));
+      z-index: 26;
+      min-width: 168px;
+      padding: 10px 12px;
+      background: rgba(12, 12, 15, 0.78);
+      border: 1px solid var(--border);
+      backdrop-filter: blur(16px);
+      -webkit-backdrop-filter: blur(16px);
+      border-radius: 12px;
+      display: none;
+      flex-direction: column;
+      gap: 5px;
+      font-size: 11px;
+      font-variant-numeric: tabular-nums;
+      pointer-events: none;
+    }
+
+    .latency-hud.visible {
+      display: flex;
+    }
+
+    .lat-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      color: var(--text-muted);
+    }
+
+    .lat-val {
+      color: var(--text);
+      font-weight: 500;
+      direction: ltr;
+    }
+
+    .lat-status {
+      margin-top: 2px;
+      padding-top: 5px;
+      border-top: 1px solid var(--border);
+      font-size: 10.5px;
+      color: var(--text-muted);
+      line-height: 1.45;
+      max-width: 190px;
+    }
+
+    .lat-status.error {
+      color: #FCA5A5;
     }
 
     .model-card {
@@ -902,7 +1033,10 @@
         <span class="status-sep"></span>
         <span id="fpsStatus">0 FPS</span>
         <span class="status-sep"></span>
-        <button id="engineBadge" type="button" title="تغییر سریع موتور تشخیص" style="appearance:none;border:none;background:rgba(255,255,255,0.12);color:#FAFAFA;font-family:inherit;font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;cursor:pointer;line-height:1.4;">ONNX</button>
+        <span id="msStatus" style="color:var(--text-muted);direction:ltr;">-- ms</span>
+        <span class="status-sep"></span>
+        <button id="engineBadge" type="button" title="تغییر سریع مدل محلی" style="appearance:none;border:none;background:rgba(255,255,255,0.12);color:#FAFAFA;font-family:inherit;font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;cursor:pointer;line-height:1.4;">ONNX</button>
+        <button id="cfBadge" type="button" title="روشن/خاموش کردن محاسبه با کلادفلر" style="appearance:none;border:1px solid rgba(255,255,255,0.16);background:transparent;color:var(--text-muted);font-family:inherit;font-size:11px;font-weight:600;padding:2px 8px;border-radius:999px;cursor:pointer;line-height:1.3;">CF</button>
       </div>
 
       <div class="top-actions">
@@ -931,6 +1065,15 @@
 
     <div id="demoBanner" class="demo-banner">حالت آزمایشی فعال است — گوشه‌های قاب را بکشید</div>
 
+    <aside id="latencyHud" class="latency-hud" aria-label="آمار تاخیر کلادفلر">
+      <div class="lat-row"><span>تاخیر لحظه‌ای</span><span class="lat-val" id="latNow">-- ms</span></div>
+      <div class="lat-row"><span>میانگین</span><span class="lat-val" id="latAvg">-- ms</span></div>
+      <div class="lat-row"><span>کمینه / بیشینه</span><span class="lat-val" id="latMinMax">-- / --</span></div>
+      <div class="lat-row"><span>حجم فریم</span><span class="lat-val" id="latSize">-- KB</span></div>
+      <div class="lat-row"><span>زمان سرور</span><span class="lat-val" id="latSrv">-- ms</span></div>
+      <div class="lat-status" id="latStatus">آماده ارسال فریم...</div>
+    </aside>
+
     <!-- Collapsible settings panel -->
     <section id="settingsPanel" class="settings-panel" aria-label="تنظیمات قاب">
       <div class="settings-head">
@@ -951,6 +1094,14 @@
         <div class="seg-group-2" id="engineGroup" role="radiogroup" aria-label="موتور تشخیص دست">
           <button class="seg-btn active" data-engine="onnx" role="radio" aria-checked="true" type="button">مدل اختصاصی</button>
           <button class="seg-btn" data-engine="mediapipe" role="radio" aria-checked="false" type="button">MediaPipe</button>
+        </div>
+        <div class="toggle-row" id="settingsCfToggleRow" role="switch" aria-checked="false" tabindex="0" style="margin-top:8px;">
+          <span>محاسبه با کلادفلر</span>
+          <span class="switch" id="settingsCfSwitch"></span>
+        </div>
+        <div class="cf-input-wrap" id="settingsCfWrap">
+          <label class="cf-input-label" for="settingsCfUrl">آدرس Worker کلادفلر</label>
+          <input id="settingsCfUrl" class="cf-input" type="url" inputmode="url" placeholder="https://your-worker.workers.dev/api/detect" autocomplete="off" spellcheck="false" />
         </div>
       </div>
 
@@ -1082,6 +1233,20 @@
           </div>
         </div>
 
+        <div class="cf-toggle-box" id="startCfBox">
+          <div class="cf-toggle-head" id="startCfToggleRow" role="switch" aria-checked="false" tabindex="0">
+            <div>
+              <div class="cf-toggle-title">محاسبه با کلادفلر</div>
+              <div class="cf-toggle-sub">ارسال فریم به Worker و نمایش دیلی زنده (ms)</div>
+            </div>
+            <span class="switch" id="startCfSwitch"></span>
+          </div>
+          <div class="cf-input-wrap" id="startCfWrap">
+            <label class="cf-input-label" for="startCfUrl">آدرس Worker کلادفلر (یا مسیر /api/detect)</label>
+            <input id="startCfUrl" class="cf-input" type="url" inputmode="url" placeholder="https://your-worker.workers.dev/api/detect" autocomplete="off" spellcheck="false" />
+          </div>
+        </div>
+
         <button id="startCamBtn" class="btn-primary" type="button">
           <svg class="icon" viewBox="0 0 24 24">
             <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
@@ -1174,6 +1339,24 @@
       const recordBtn = document.getElementById("recordBtn");
       const recordIcon = document.getElementById("recordIcon");
 
+      const msStatus = document.getElementById("msStatus");
+      const latencyHud = document.getElementById("latencyHud");
+      const latNow = document.getElementById("latNow");
+      const latAvg = document.getElementById("latAvg");
+      const latMinMax = document.getElementById("latMinMax");
+      const latSize = document.getElementById("latSize");
+      const latSrv = document.getElementById("latSrv");
+      const latStatus = document.getElementById("latStatus");
+      const cfBadge = document.getElementById("cfBadge");
+      const startCfBox = document.getElementById("startCfBox");
+      const startCfToggleRow = document.getElementById("startCfToggleRow");
+      const startCfSwitch = document.getElementById("startCfSwitch");
+      const startCfWrap = document.getElementById("startCfWrap");
+      const startCfUrl = document.getElementById("startCfUrl");
+      const settingsCfToggleRow = document.getElementById("settingsCfToggleRow");
+      const settingsCfSwitch = document.getElementById("settingsCfSwitch");
+      const settingsCfWrap = document.getElementById("settingsCfWrap");
+      const settingsCfUrl = document.getElementById("settingsCfUrl");
       const startEngineGroup = document.getElementById("startEngineGroup");
       const startCamLabel = document.getElementById("startCamLabel");
       const engineGroup = document.getElementById("engineGroup");
@@ -1244,9 +1427,27 @@
         }
       })();
 
+      const savedUseCf = (function () {
+        try {
+          return localStorage.getItem("hand_portal_use_cf") === "1";
+        } catch (_) {
+          return false;
+        }
+      })();
+
+      const savedCfUrl = (function () {
+        try {
+          return localStorage.getItem("hand_portal_cf_url") || "";
+        } catch (_) {
+          return "";
+        }
+      })();
+
       const state = {
         mode: "idle", // "idle" | "camera" | "demo"
         engine: savedEngine, // "onnx" | "mediapipe"
+        useCloudflare: savedUseCf,
+        cfUrl: savedCfUrl,
         showSkeleton: false,
         facingMode: "user",
         filter: "invert",
@@ -1270,6 +1471,11 @@
       let onnxBusy = false;
       let ortLoadPromise = null;
       let latestRawHands = [];
+      // Cloudflare remote latency telemetry state
+      let cfBusy = false;
+      let cfHistory = [];
+      let cfMinMs = Infinity;
+      let cfMaxMs = 0;
       let mediaStream = null;
       let rafId = 0;
       let lastVideoTime = -1;
@@ -1887,7 +2093,12 @@
             const nowMs = performance.now();
             // Run detection every frame when real-time (smoothing OFF) for zero lag
             const shouldDetect = !state.smoothing || !state.turbo || (frameCounter % 2 === 0);
-            if (state.engine === "onnx" && onnxSession) {
+            if (state.useCloudflare) {
+              if (!cfBusy && video.currentTime !== lastVideoTime) {
+                lastVideoTime = video.currentTime;
+                runCloudflareInference();
+              }
+            } else if (state.engine === "onnx" && onnxSession) {
               if (shouldDetect && !onnxBusy && video.currentTime !== lastVideoTime) {
                 lastVideoTime = video.currentTime;
                 runOnnxInference(nowMs);
@@ -1898,8 +2109,10 @@
                 const detectTs = Math.max(lastDetectTs + 1, Math.round(nowMs));
                 lastDetectTs = detectTs;
                 try {
+                  const mpStart = performance.now();
                   detectCtx.drawImage(video, 0, 0, detectCanvas.width, detectCanvas.height);
                   const res = handLandmarker.detectForVideo(detectCanvas, detectTs);
+                  recordLocalInferenceMs(performance.now() - mpStart);
                   const hands = res && res.landmarks ? res.landmarks : [];
                   applyDetectedHands(hands, nowMs, video.videoWidth, video.videoHeight);
                 } catch (_) {
@@ -1935,6 +2148,7 @@
             demoBanner.classList.add("visible");
           } else {
             demoBanner.classList.remove("visible");
+        if (latencyHud) latencyHud.classList.remove("visible");
           }
         } else if (state.mode === "demo") {
           sourceReady = drawDemoToSrc(ts);
@@ -2262,10 +2476,12 @@
 
         const inputName = onnxSession.inputNames[0];
         const tensor = new window.ort.Tensor("float32", onnxInputBuf, [1, 3, size, size]);
+        const onnxStartMs = performance.now();
 
         onnxSession.run({ [inputName]: tensor })
           .then((outputs) => {
             if (!state.running || state.engine !== "onnx") return;
+            recordLocalInferenceMs(performance.now() - onnxStartMs);
             const outName = onnxSession.outputNames[0];
             const outTensor = outputs[outName];
             if (outTensor && outTensor.data && outTensor.dims) {
@@ -2290,6 +2506,101 @@
           .finally(() => {
             onnxBusy = false;
           });
+      }
+
+      function resetLatencyStats() {
+        cfHistory = [];
+        cfMinMs = Infinity;
+        cfMaxMs = 0;
+        msStatus.textContent = "-- ms";
+        latNow.textContent = "-- ms";
+        latAvg.textContent = "-- ms";
+        latMinMax.textContent = "-- / --";
+        latSize.textContent = "-- KB";
+        latSrv.textContent = "-- ms";
+        latStatus.className = "lat-status";
+        latStatus.textContent = state.cfUrl ? "آماده ارسال فریم..." : "آدرس Worker را در تنظیمات وارد کنید";
+      }
+
+      function recordLocalInferenceMs(ms) {
+        const rounded = Math.round(ms);
+        msStatus.textContent = rounded + " ms";
+      }
+
+      function recordCfLatency(rttMs, payloadBytes, serverMs, echoMode) {
+        const r = Math.round(rttMs);
+        cfHistory.push(r);
+        if (cfHistory.length > 20) cfHistory.shift();
+        if (r < cfMinMs) cfMinMs = r;
+        if (r > cfMaxMs) cfMaxMs = r;
+        const avg = Math.round(cfHistory.reduce((a, b) => a + b, 0) / cfHistory.length);
+
+        msStatus.textContent = r + " ms";
+        latNow.textContent = r + " ms";
+        latAvg.textContent = avg + " ms";
+        latMinMax.textContent = cfMinMs + " / " + cfMaxMs;
+        latSize.textContent = (payloadBytes / 1024).toFixed(1) + " KB";
+        latSrv.textContent = (typeof serverMs === "number" && Number.isFinite(serverMs)) ? Math.round(serverMs) + " ms" : "-- ms";
+        latStatus.className = "lat-status";
+        latStatus.textContent = echoMode ? "اتصال فعال (حالت تست دیلی)" : "اتصال فعال (داده ردیابی دریافت شد)";
+      }
+
+      function setCfErrorStatus(msg) {
+        latStatus.className = "lat-status error";
+        latStatus.textContent = msg;
+      }
+
+      // Send downscaled 320x180 JPEG frame to Cloudflare Worker & measure full RTT latency
+      function runCloudflareInference() {
+        if (cfBusy || !video.videoWidth || !video.videoHeight) return;
+        const endpoint = (state.cfUrl || "").trim();
+        if (!endpoint) {
+          setCfErrorStatus("آدرس Worker کلادفلر خالی است");
+          return;
+        }
+        cfBusy = true;
+
+        const vw = video.videoWidth;
+        const vh = video.videoHeight;
+        detectCtx.drawImage(video, 0, 0, detectCanvas.width, detectCanvas.height);
+
+        const reqStart = performance.now();
+        detectCanvas.toBlob((blob) => {
+          if (!blob) {
+            cfBusy = false;
+            return;
+          }
+          const payloadBytes = blob.size;
+          fetch(endpoint, {
+            method: "POST",
+            headers: { "Content-Type": "image/jpeg" },
+            body: blob,
+            cache: "no-store"
+          })
+            .then(async (res) => {
+              const rttMs = performance.now() - reqStart;
+              if (!res.ok) {
+                setCfErrorStatus("پاسخ سرور ناموفق: HTTP " + res.status);
+                return;
+              }
+              const data = await res.json().catch(() => null);
+              if (!data) {
+                setCfErrorStatus("پاسخ JSON نامعتبر از Worker");
+                return;
+              }
+              const serverMs = typeof data.server_ms === "number" ? data.server_ms : undefined;
+              recordCfLatency(rttMs, payloadBytes, serverMs, Boolean(data.echo || !data.hands || data.hands.length === 0));
+              if (state.running && state.useCloudflare && Array.isArray(data.hands) && data.hands.length > 0) {
+                applyDetectedHands(data.hands, performance.now(), vw, vh);
+              }
+            })
+            .catch(() => {
+              setCfErrorStatus("خطا در اتصال یا CORS — آدرس Worker را بررسی کنید");
+            })
+            .finally(() => {
+              cfBusy = false;
+            });
+        }, "image/jpeg", 0.55);
       }
 
       // Initialize MediaPipe HandLandmarker with GPU -> CPU fallback
@@ -2442,32 +2753,64 @@
       }
 
       function syncEngineUI() {
-        const isOnnx = state.engine === "onnx";
+        const eng = state.engine;
+        const isOnnx = eng === "onnx";
+        const isCf = state.useCloudflare;
+
         engineVal.textContent = isOnnx ? "best.onnx" : "MediaPipe";
         engineBadge.textContent = isOnnx ? "ONNX" : "MP";
-        if (startCamLabel) {
-          startCamLabel.textContent = isOnnx ? "فعال‌سازی دوربین با ONNX" : "فعال‌سازی دوربین با MediaPipe";
+        engineBadge.style.opacity = isCf ? "0.45" : "1";
+
+        if (cfBadge) {
+          cfBadge.style.background = isCf ? "#FFFFFF" : "transparent";
+          cfBadge.style.color = isCf ? "#09090B" : "var(--text-muted)";
+          cfBadge.style.borderColor = isCf ? "#FFFFFF" : "rgba(255,255,255,0.16)";
         }
+
+        if (startCamLabel) {
+          if (isCf) {
+            startCamLabel.textContent = "فعال‌سازی با محاسبه کلادفلر";
+          } else {
+            startCamLabel.textContent = isOnnx ? "فعال‌سازی دوربین با ONNX" : "فعال‌سازی دوربین با MediaPipe";
+          }
+        }
+
+        if (startCfBox) startCfBox.classList.toggle("active", isCf);
+        if (startCfSwitch) startCfSwitch.classList.toggle("on", isCf);
+        if (startCfToggleRow) startCfToggleRow.setAttribute("aria-checked", isCf ? "true" : "false");
+        if (startCfWrap) startCfWrap.classList.toggle("visible", isCf);
+
+        if (settingsCfSwitch) settingsCfSwitch.classList.toggle("on", isCf);
+        if (settingsCfToggleRow) settingsCfToggleRow.setAttribute("aria-checked", isCf ? "true" : "false");
+        if (settingsCfWrap) settingsCfWrap.classList.toggle("visible", isCf);
+
+        if (latencyHud) latencyHud.classList.toggle("visible", isCf && state.mode === "camera");
+
+        if (startCfUrl && startCfUrl.value !== state.cfUrl) startCfUrl.value = state.cfUrl;
+        if (settingsCfUrl && settingsCfUrl.value !== state.cfUrl) settingsCfUrl.value = state.cfUrl;
+
         engineGroup.querySelectorAll(".seg-btn").forEach((el) => {
-          const active = el.getAttribute("data-engine") === state.engine;
+          const active = el.getAttribute("data-engine") === eng;
           el.classList.toggle("active", active);
           el.setAttribute("aria-checked", active ? "true" : "false");
         });
         if (startEngineGroup) {
           startEngineGroup.querySelectorAll(".model-card").forEach((el) => {
-            const active = el.getAttribute("data-engine") === state.engine;
+            const active = el.getAttribute("data-engine") === eng;
             el.classList.toggle("active", active);
             el.setAttribute("aria-checked", active ? "true" : "false");
           });
         }
         try {
-          localStorage.setItem("hand_portal_engine", state.engine);
+          localStorage.setItem("hand_portal_engine", eng);
+          localStorage.setItem("hand_portal_use_cf", isCf ? "1" : "0");
         } catch (_) {}
       }
 
       async function switchEngine(nextEngine) {
-        if (state.engine === nextEngine) return;
+        if (state.engine === nextEngine && !state.useCloudflare) return;
         state.engine = nextEngine;
+        state.useCloudflare = false;
         syncEngineUI();
         targetQuad = null;
         smoothQuad = null;
@@ -2476,8 +2819,14 @@
         latestRawHands = [];
         lastVideoTime = -1;
 
+        resetLatencyStats();
         if (state.mode === "camera") {
           try {
+            if (nextEngine === "cf") {
+              showToast("حالت تست دیلی کلادفلر فعال شد");
+              syncEngineUI();
+              return;
+            }
             showToast(nextEngine === "onnx" ? "در حال بارگذاری best.onnx..." : "در حال بارگذاری MediaPipe...");
             if (nextEngine === "onnx") {
               await loadOnnxModel();
@@ -2509,14 +2858,17 @@
           setProgress("در حال درخواست دسترسی به دوربین...", 10);
           stopCameraStream();
           mediaStream = await openCameraStream(state.facingMode);
-          if (state.engine === "onnx") {
-            await loadOnnxModel();
-          } else {
-            await loadHandLandmarker();
+          resetLatencyStats();
+          if (!state.useCloudflare) {
+            if (state.engine === "onnx") {
+              await loadOnnxModel();
+            } else {
+              await loadHandLandmarker();
+            }
           }
 
-          syncEngineUI();
           state.mode = "camera";
+          syncEngineUI();
           state.running = true;
           lastVideoTime = -1;
           fpsLastTs = performance.now();
@@ -2773,6 +3125,68 @@
       });
 
       syncEngineUI();
+
+      function setCfUrlValue(val) {
+        state.cfUrl = (val || "").trim();
+        try {
+          localStorage.setItem("hand_portal_cf_url", state.cfUrl);
+        } catch (_) {}
+        if (startCfUrl && startCfUrl.value !== state.cfUrl) startCfUrl.value = state.cfUrl;
+        if (settingsCfUrl && settingsCfUrl.value !== state.cfUrl) settingsCfUrl.value = state.cfUrl;
+        resetLatencyStats();
+      }
+
+      startCfUrl.addEventListener("input", () => setCfUrlValue(startCfUrl.value));
+      settingsCfUrl.addEventListener("input", () => setCfUrlValue(settingsCfUrl.value));
+
+      async function toggleCloudflareMode() {
+        state.useCloudflare = !state.useCloudflare;
+        targetQuad = null;
+        smoothQuad = null;
+        smoothSingle = null;
+        handSlots = [null, null];
+        latestRawHands = [];
+        lastVideoTime = -1;
+        resetLatencyStats();
+        syncEngineUI();
+
+        if (state.mode === "camera") {
+          if (state.useCloudflare) {
+            showToast("محاسبه با کلادفلر فعال شد");
+          } else {
+            try {
+              if (state.engine === "onnx" && !onnxSession) {
+                showToast("در حال بارگذاری best.onnx...");
+                await loadOnnxModel();
+              } else if (state.engine === "mediapipe" && !handLandmarker) {
+                showToast("در حال بارگذاری MediaPipe...");
+                await loadHandLandmarker();
+              }
+              showToast(state.engine === "onnx" ? "محاسبه محلی ONNX فعال شد" : "محاسبه محلی MediaPipe فعال شد");
+            } catch (_) {
+              showToast("بارگذاری مدل محلی انجام نشد");
+            }
+          }
+        }
+      }
+
+      startCfToggleRow.addEventListener("click", toggleCloudflareMode);
+      startCfToggleRow.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter" || ev.key === " ") {
+          ev.preventDefault();
+          toggleCloudflareMode();
+        }
+      });
+
+      settingsCfToggleRow.addEventListener("click", toggleCloudflareMode);
+      settingsCfToggleRow.addEventListener("keydown", (ev) => {
+        if (ev.key === "Enter" || ev.key === " ") {
+          ev.preventDefault();
+          toggleCloudflareMode();
+        }
+      });
+
+      cfBadge.addEventListener("click", toggleCloudflareMode);
 
       engineBadge.addEventListener("click", () => {
         const next = state.engine === "onnx" ? "mediapipe" : "onnx";
