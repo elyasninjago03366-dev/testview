@@ -754,6 +754,50 @@
       color: var(--text-dim);
     }
 
+    .cf-row {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .cf-ping-btn {
+      flex-shrink: 0;
+      height: 36px;
+      padding: 0 11px;
+      border-radius: 9px;
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--text);
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 500;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background-color 150ms ease, border-color 150ms ease;
+    }
+
+    .cf-ping-btn:hover {
+      background: rgba(255, 255, 255, 0.12);
+      border-color: var(--border-strong);
+    }
+
+    .cf-ping-btn:disabled {
+      opacity: 0.5;
+      cursor: wait;
+    }
+
+    .cf-ping-res {
+      font-size: 10.5px;
+      color: var(--text-muted);
+      direction: rtl;
+      text-align: right;
+      min-height: 15px;
+    }
+
+    .cf-ping-res.error {
+      color: #FCA5A5;
+    }
+
     /* Compact translucent Latency HUD (visible in CF mode) */
     .latency-hud {
       position: fixed;
@@ -1101,7 +1145,11 @@
         </div>
         <div class="cf-input-wrap" id="settingsCfWrap">
           <label class="cf-input-label" for="settingsCfUrl">آدرس Worker کلادفلر</label>
-          <input id="settingsCfUrl" class="cf-input" type="url" inputmode="url" placeholder="https://your-worker.workers.dev/api/detect" autocomplete="off" spellcheck="false" />
+          <div class="cf-row">
+            <input id="settingsCfUrl" class="cf-input" type="url" inputmode="url" placeholder="https://your-worker.workers.dev" autocomplete="off" spellcheck="false" />
+            <button id="settingsPingBtn" class="cf-ping-btn" type="button">تست پینگ</button>
+          </div>
+          <div id="settingsPingRes" class="cf-ping-res"></div>
         </div>
       </div>
 
@@ -1242,8 +1290,12 @@
             <span class="switch" id="startCfSwitch"></span>
           </div>
           <div class="cf-input-wrap" id="startCfWrap">
-            <label class="cf-input-label" for="startCfUrl">آدرس Worker کلادفلر (یا مسیر /api/detect)</label>
-            <input id="startCfUrl" class="cf-input" type="url" inputmode="url" placeholder="https://your-worker.workers.dev/api/detect" autocomplete="off" spellcheck="false" />
+            <label class="cf-input-label" for="startCfUrl">آدرس Worker کلادفلر</label>
+            <div class="cf-row">
+              <input id="startCfUrl" class="cf-input" type="url" inputmode="url" placeholder="https://your-worker.workers.dev" autocomplete="off" spellcheck="false" />
+              <button id="startPingBtn" class="cf-ping-btn" type="button">تست پینگ</button>
+            </div>
+            <div id="startPingRes" class="cf-ping-res"></div>
           </div>
         </div>
 
@@ -1357,6 +1409,10 @@
       const settingsCfSwitch = document.getElementById("settingsCfSwitch");
       const settingsCfWrap = document.getElementById("settingsCfWrap");
       const settingsCfUrl = document.getElementById("settingsCfUrl");
+      const startPingBtn = document.getElementById("startPingBtn");
+      const startPingRes = document.getElementById("startPingRes");
+      const settingsPingBtn = document.getElementById("settingsPingBtn");
+      const settingsPingRes = document.getElementById("settingsPingRes");
       const startEngineGroup = document.getElementById("startEngineGroup");
       const startCamLabel = document.getElementById("startCamLabel");
       const engineGroup = document.getElementById("engineGroup");
@@ -1472,7 +1528,9 @@
       let ortLoadPromise = null;
       let latestRawHands = [];
       // Cloudflare remote latency telemetry state
+      const CF_MIN_INTERVAL_MS = 250;
       let cfBusy = false;
+      let lastCfSentAt = 0;
       let cfHistory = [];
       let cfMinMs = Infinity;
       let cfMaxMs = 0;
@@ -2094,9 +2152,8 @@
             // Run detection every frame when real-time (smoothing OFF) for zero lag
             const shouldDetect = !state.smoothing || !state.turbo || (frameCounter % 2 === 0);
             if (state.useCloudflare) {
-              if (!cfBusy && video.currentTime !== lastVideoTime) {
-                lastVideoTime = video.currentTime;
-                runCloudflareInference();
+              if (!cfBusy && (nowMs - lastCfSentAt) >= CF_MIN_INTERVAL_MS) {
+                runCloudflareInference(video, video.videoWidth, video.videoHeight);
               }
             } else if (state.engine === "onnx" && onnxSession) {
               if (shouldDetect && !onnxBusy && video.currentTime !== lastVideoTime) {
@@ -2155,6 +2212,9 @@
           activeQuad = demoCorners.map((c) => ({ x: c.x * viewW, y: c.y * viewH }));
           handStatus.textContent = "حالت آزمایشی";
           statusDot.className = "status-dot demo";
+          if (state.useCloudflare && !cfBusy && (performance.now() - lastCfSentAt) >= CF_MIN_INTERVAL_MS) {
+            runCloudflareInference(srcCanvas, srcCanvas.width, srcCanvas.height);
+          }
         }
 
         if (!sourceReady) {
@@ -2545,59 +2605,139 @@
         latStatus.textContent = echoMode ? "اتصال فعال (حالت تست دیلی)" : "اتصال فعال (داده ردیابی دریافت شد)";
       }
 
-      function setCfErrorStatus(msg) {
-        latStatus.className = "lat-status error";
-        latStatus.textContent = msg;
+      // Normalize any Worker URL format into exact { base, detectUrl, pingUrl }
+      function normalizeCfEndpoints(raw) {
+        let s = (raw || "").trim();
+        if (!s) return null;
+        if (!/^https?:\/\//i.test(s)) {
+          s = "https://" + s;
+        }
+        // Strip query/hash and trailing slashes
+        s = s.split("?")[0].split("#")[0].replace(/\/+$/, "");
+        // Strip known endpoint suffixes cleanly so base is always the Worker origin/root
+        s = s.replace(/\/api\/(detect|ping)$/i, "").replace(/\/+$/, "");
+        if (!s) return null;
+        return {
+          base: s,
+          detectUrl: s + "/api/detect",
+          pingUrl: s + "/api/ping"
+        };
       }
 
-      // Send downscaled 320x180 JPEG frame to Cloudflare Worker & measure full RTT latency
-      function runCloudflareInference() {
-        if (cfBusy || !video.videoWidth || !video.videoHeight) return;
-        const endpoint = (state.cfUrl || "").trim();
-        if (!endpoint) {
-          setCfErrorStatus("آدرس Worker کلادفلر خالی است");
+      function setCfErrorStatus(msg, shortBadge) {
+        latStatus.className = "lat-status error";
+        latStatus.textContent = msg;
+        if (shortBadge) {
+          msStatus.textContent = shortBadge;
+        }
+      }
+
+      function setPingFeedback(msg, isError) {
+        [startPingRes, settingsPingRes].forEach((el) => {
+          if (!el) return;
+          el.textContent = msg;
+          el.className = "cf-ping-res" + (isError ? " error" : "");
+        });
+      }
+
+      async function runCfPingTest() {
+        const eps = normalizeCfEndpoints(state.cfUrl);
+        if (!eps) {
+          setPingFeedback("ابتدا آدرس Worker را وارد کنید", true);
+          return;
+        }
+        startPingBtn.disabled = true;
+        settingsPingBtn.disabled = true;
+        setPingFeedback("در حال تست پینگ...", false);
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 5000);
+        const t0 = performance.now();
+        try {
+          const res = await fetch(eps.pingUrl, {
+            method: "GET",
+            mode: "cors",
+            cache: "no-store",
+            signal: controller.signal
+          });
+          const rtt = Math.round(performance.now() - t0);
+          if (!res.ok) {
+            setPingFeedback("خطای سرور: HTTP " + res.status, true);
+            return;
+          }
+          const data = await res.json().catch(() => ({}));
+          const edge = data.edge ? " (" + data.edge + ")" : "";
+          setPingFeedback("پینگ موفق: " + rtt + " ms" + edge, false);
+          if (state.useCloudflare) {
+            msStatus.textContent = rtt + " ms";
+            latNow.textContent = rtt + " ms";
+          }
+        } catch (err) {
+          const isAbort = err && err.name === "AbortError";
+          setPingFeedback(isAbort ? "پاسخ دیر شد (Timeout)" : "خطای اتصال یا CORS", true);
+        } finally {
+          clearTimeout(timer);
+          startPingBtn.disabled = false;
+          settingsPingBtn.disabled = false;
+        }
+      }
+
+      // Send throttled downscaled 320x180 JPEG frame to Cloudflare Worker & measure full RTT latency
+      function runCloudflareInference(sourceEl, vw, vh) {
+        const now = performance.now();
+        if (cfBusy || (now - lastCfSentAt) < CF_MIN_INTERVAL_MS) return;
+        const eps = normalizeCfEndpoints(state.cfUrl);
+        if (!eps) {
+          setCfErrorStatus("آدرس Worker کلادفلر خالی است", "No URL");
           return;
         }
         cfBusy = true;
+        lastCfSentAt = now;
 
-        const vw = video.videoWidth;
-        const vh = video.videoHeight;
-        detectCtx.drawImage(video, 0, 0, detectCanvas.width, detectCanvas.height);
+        detectCtx.drawImage(sourceEl, 0, 0, detectCanvas.width, detectCanvas.height);
 
         const reqStart = performance.now();
         detectCanvas.toBlob((blob) => {
           if (!blob) {
             cfBusy = false;
+            setCfErrorStatus("ساخت فریم JPEG ناموفق بود", "ERR");
             return;
           }
           const payloadBytes = blob.size;
-          fetch(endpoint, {
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 6000);
+          fetch(eps.detectUrl, {
             method: "POST",
-            headers: { "Content-Type": "image/jpeg" },
+            mode: "cors",
             body: blob,
-            cache: "no-store"
+            cache: "no-store",
+            signal: controller.signal
           })
             .then(async (res) => {
               const rttMs = performance.now() - reqStart;
               if (!res.ok) {
-                setCfErrorStatus("پاسخ سرور ناموفق: HTTP " + res.status);
+                setCfErrorStatus("پاسخ سرور ناموفق: HTTP " + res.status, "HTTP " + res.status);
                 return;
               }
               const data = await res.json().catch(() => null);
               if (!data) {
-                setCfErrorStatus("پاسخ JSON نامعتبر از Worker");
+                setCfErrorStatus("پاسخ JSON نامعتبر از Worker", "JSON ERR");
                 return;
               }
               const serverMs = typeof data.server_ms === "number" ? data.server_ms : undefined;
               recordCfLatency(rttMs, payloadBytes, serverMs, Boolean(data.echo || !data.hands || data.hands.length === 0));
-              if (state.running && state.useCloudflare && Array.isArray(data.hands) && data.hands.length > 0) {
+              if (state.running && state.useCloudflare && Array.isArray(data.hands) && data.hands.length > 0 && sourceEl === video) {
                 applyDetectedHands(data.hands, performance.now(), vw, vh);
               }
             })
-            .catch(() => {
-              setCfErrorStatus("خطا در اتصال یا CORS — آدرس Worker را بررسی کنید");
+            .catch((err) => {
+              const isAbort = err && err.name === "AbortError";
+              setCfErrorStatus(
+                isAbort ? "پاسخ Worker دیر شد (Timeout)" : "خطا در اتصال یا CORS — آدرس Worker را بررسی کنید",
+                isAbort ? "Timeout" : "CORS/ERR"
+              );
             })
             .finally(() => {
+              clearTimeout(timer);
               cfBusy = false;
             });
         }, "image/jpeg", 0.55);
@@ -2784,7 +2924,7 @@
         if (settingsCfToggleRow) settingsCfToggleRow.setAttribute("aria-checked", isCf ? "true" : "false");
         if (settingsCfWrap) settingsCfWrap.classList.toggle("visible", isCf);
 
-        if (latencyHud) latencyHud.classList.toggle("visible", isCf && state.mode === "camera");
+        if (latencyHud) latencyHud.classList.toggle("visible", isCf && (state.mode === "camera" || state.mode === "demo"));
 
         if (startCfUrl && startCfUrl.value !== state.cfUrl) startCfUrl.value = state.cfUrl;
         if (settingsCfUrl && settingsCfUrl.value !== state.cfUrl) settingsCfUrl.value = state.cfUrl;
@@ -2901,6 +3041,7 @@
         fpsLastTs = performance.now();
         fpsFrames = 0;
         enterStudioUI(true);
+        syncEngineUI();
         rafId = requestAnimationFrame(renderFrame);
       }
 
@@ -3138,6 +3279,8 @@
 
       startCfUrl.addEventListener("input", () => setCfUrlValue(startCfUrl.value));
       settingsCfUrl.addEventListener("input", () => setCfUrlValue(settingsCfUrl.value));
+      startPingBtn.addEventListener("click", runCfPingTest);
+      settingsPingBtn.addEventListener("click", runCfPingTest);
 
       async function toggleCloudflareMode() {
         state.useCloudflare = !state.useCloudflare;
