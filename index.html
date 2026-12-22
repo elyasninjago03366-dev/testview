@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#09090B" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
-  <title>قاب لنز دست v5 | Real-Time ONNX + MediaPipe</title>
+  <title>قاب لنز دست v6 | ONNX + MediaPipe Studio</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
@@ -649,11 +649,98 @@
     }
 
     .start-subtitle {
-      margin: 0 0 26px 0;
+      margin: 0 0 18px 0;
       font-size: 13px;
       line-height: 1.75;
       color: var(--text-muted);
       max-width: 310px;
+    }
+
+    /* First-screen minimalist vision model selector */
+    .model-selector {
+      width: 100%;
+      margin-bottom: 18px;
+      text-align: right;
+    }
+
+    .model-selector-label {
+      font-size: 11px;
+      font-weight: 500;
+      color: var(--text-dim);
+      margin-bottom: 8px;
+    }
+
+    .model-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 8px;
+    }
+
+    .model-card {
+      appearance: none;
+      width: 100%;
+      padding: 11px 10px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.02);
+      color: var(--text-muted);
+      font-family: inherit;
+      text-align: right;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+      cursor: pointer;
+      transition: background-color 160ms ease, border-color 160ms ease, color 160ms ease;
+    }
+
+    .model-card:hover {
+      background: var(--surface-hover);
+      border-color: var(--border-strong);
+      color: var(--text);
+    }
+
+    .model-card.active {
+      background: rgba(255, 255, 255, 0.09);
+      border-color: rgba(255, 255, 255, 0.72);
+      color: var(--text);
+    }
+
+    .model-card-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .model-card-title {
+      font-size: 12px;
+      font-weight: 600;
+      color: inherit;
+    }
+
+    .model-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      border: 1px solid var(--text-dim);
+      background: transparent;
+      flex-shrink: 0;
+      transition: background-color 160ms ease, border-color 160ms ease;
+    }
+
+    .model-card.active .model-dot {
+      background: #FFFFFF;
+      border-color: #FFFFFF;
+    }
+
+    .model-card-desc {
+      font-size: 10.5px;
+      line-height: 1.45;
+      color: var(--text-dim);
+    }
+
+    .model-card.active .model-card-desc {
+      color: var(--text-muted);
     }
 
     .btn-primary, .btn-secondary {
@@ -975,12 +1062,32 @@
         <h1 class="start-title">قاب لنز دست</h1>
         <p class="start-subtitle">انگشت شست و اشاره هر دو دست را بالا بیاورید تا قاب زنده ساخته شود</p>
 
+        <div class="model-selector" id="startEngineGroup" role="radiogroup" aria-label="انتخاب مدل تشخیص دست">
+          <div class="model-selector-label">انتخاب مدل بینایی</div>
+          <div class="model-grid">
+            <button class="model-card active" data-engine="onnx" role="radio" aria-checked="true" type="button">
+              <span class="model-card-head">
+                <span class="model-card-title">مدل اختصاصی</span>
+                <span class="model-dot"></span>
+              </span>
+              <span class="model-card-desc">YOLO11n-pose (best.onnx)</span>
+            </button>
+            <button class="model-card" data-engine="mediapipe" role="radio" aria-checked="false" type="button">
+              <span class="model-card-head">
+                <span class="model-card-title">مدل MediaPipe</span>
+                <span class="model-dot"></span>
+              </span>
+              <span class="model-card-desc">Google HandLandmarker</span>
+            </button>
+          </div>
+        </div>
+
         <button id="startCamBtn" class="btn-primary" type="button">
           <svg class="icon" viewBox="0 0 24 24">
             <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
             <circle cx="12" cy="13" r="4" />
           </svg>
-          <span>فعال‌سازی دوربین</span>
+          <span id="startCamLabel">فعال‌سازی دوربین با ONNX</span>
         </button>
 
         <button id="startDemoBtn" class="btn-secondary" type="button">
@@ -1067,6 +1174,8 @@
       const recordBtn = document.getElementById("recordBtn");
       const recordIcon = document.getElementById("recordIcon");
 
+      const startEngineGroup = document.getElementById("startEngineGroup");
+      const startCamLabel = document.getElementById("startCamLabel");
       const engineGroup = document.getElementById("engineGroup");
       const engineVal = document.getElementById("engineVal");
       const engineBadge = document.getElementById("engineBadge");
@@ -1126,9 +1235,18 @@
       let grayBuf = new Float32Array(0);
 
       // State
+      const savedEngine = (function () {
+        try {
+          const v = localStorage.getItem("hand_portal_engine");
+          return (v === "onnx" || v === "mediapipe") ? v : "onnx";
+        } catch (_) {
+          return "onnx";
+        }
+      })();
+
       const state = {
         mode: "idle", // "idle" | "camera" | "demo"
-        engine: "onnx", // "onnx" | "mediapipe"
+        engine: savedEngine, // "onnx" | "mediapipe"
         showSkeleton: false,
         facingMode: "user",
         filter: "invert",
@@ -2327,11 +2445,24 @@
         const isOnnx = state.engine === "onnx";
         engineVal.textContent = isOnnx ? "best.onnx" : "MediaPipe";
         engineBadge.textContent = isOnnx ? "ONNX" : "MP";
+        if (startCamLabel) {
+          startCamLabel.textContent = isOnnx ? "فعال‌سازی دوربین با ONNX" : "فعال‌سازی دوربین با MediaPipe";
+        }
         engineGroup.querySelectorAll(".seg-btn").forEach((el) => {
           const active = el.getAttribute("data-engine") === state.engine;
           el.classList.toggle("active", active);
           el.setAttribute("aria-checked", active ? "true" : "false");
         });
+        if (startEngineGroup) {
+          startEngineGroup.querySelectorAll(".model-card").forEach((el) => {
+            const active = el.getAttribute("data-engine") === state.engine;
+            el.classList.toggle("active", active);
+            el.setAttribute("aria-checked", active ? "true" : "false");
+          });
+        }
+        try {
+          localStorage.setItem("hand_portal_engine", state.engine);
+        } catch (_) {}
       }
 
       async function switchEngine(nextEngine) {
@@ -2628,6 +2759,20 @@
 
       settingsBtn.addEventListener("click", () => toggleSettings());
       closeSettingsBtn.addEventListener("click", () => toggleSettings(false));
+
+      startEngineGroup.addEventListener("click", (ev) => {
+        const card = ev.target.closest(".model-card");
+        if (!card) return;
+        const eng = card.getAttribute("data-engine");
+        if (eng === "onnx" || eng === "mediapipe") {
+          state.engine = eng;
+          setError("");
+          fallbackMpBtn.style.display = "none";
+          syncEngineUI();
+        }
+      });
+
+      syncEngineUI();
 
       engineBadge.addEventListener("click", () => {
         const next = state.engine === "onnx" ? "mediapipe" : "onnx";
