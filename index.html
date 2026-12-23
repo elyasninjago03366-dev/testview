@@ -218,7 +218,7 @@
     border: 1px solid var(--border);
     border-radius: 6px;
     padding: 8px 12px;
-    min-width: 215px;
+    min-width: 225px;
     backdrop-filter: blur(8px);
   }
 
@@ -464,7 +464,7 @@
     color: var(--text);
   }
 
-  /* --- GAME OVER / START OVERLAY --- */
+  /* --- GAME OVER MODAL --- */
   #centerNotice {
     position: fixed;
     top: 50%;
@@ -736,7 +736,8 @@
       reloadTime: 1.05,
       auto: false,
       color: [0.0, 0.90, 1.0],
-      beamRadius: 0.018
+      beamRadius: 0.016,
+      muzzleZ: -0.50
     },
     {
       id: 1,
@@ -748,7 +749,8 @@
       reloadTime: 1.25,
       auto: true,
       color: [0.14, 1.0, 0.58],
-      beamRadius: 0.015
+      beamRadius: 0.014,
+      muzzleZ: -0.46
     },
     {
       id: 2,
@@ -760,7 +762,8 @@
       reloadTime: 1.45,
       auto: false,
       color: [0.78, 0.32, 1.0],
-      beamRadius: 0.036
+      beamRadius: 0.032,
+      muzzleZ: -0.66
     }
   ];
 
@@ -795,7 +798,6 @@
   const gameOverStats = document.getElementById("gameOverStats");
   const btnRestart = document.getElementById("btnRestart");
 
-  // SBS duplicated nodes
   const sbsWaveEls = document.querySelectorAll(".sbs-wave");
   const sbsScoreEls = document.querySelectorAll(".sbs-score");
   const sbsComboEls = document.querySelectorAll(".sbs-combo");
@@ -807,7 +809,6 @@
   const sbsAlertEls = document.querySelectorAll(".sbs-alert");
   const sbsGameOverEls = document.querySelectorAll(".sbs-gameover");
 
-  // Settings UI
   const optHeadGyro = document.getElementById("optHeadGyro");
   const optFollowGun = document.getElementById("optFollowGun");
   const optInvYaw = document.getElementById("optInvYaw");
@@ -826,7 +827,7 @@
   const telW = document.getElementById("telW");
   const telC = document.getElementById("telC");
 
-  // --- App Config & State ---
+  // --- Config & State ---
   const cfg = {
     sbs: false,
     ar: false,
@@ -883,7 +884,11 @@
     yaw: 0,
     pitch: 0,
     recoil: 0,
-    reloadAnim: 0
+    muzzleFlash: 0,
+    muzzleRot: 0,
+    muzzleColor: [0, 0.9, 1],
+    barrelSpin: 0,
+    barrelVel: 0
   };
 
   const camState = {
@@ -915,6 +920,7 @@
     projectiles: [],
     beams: [],
     particles: [],
+    shockwaves: [],
     gameOver: false,
     hitFlash: 0,
     reticleDist: 22.0,
@@ -1042,21 +1048,6 @@
     return m;
   }
 
-  function mat4Multiply(out, a, b) {
-    const a00 = a[0], a01 = a[1], a02 = a[2], a03 = a[3];
-    const a10 = a[4], a11 = a[5], a12 = a[6], a13 = a[7];
-    const a20 = a[8], a21 = a[9], a22 = a[10], a23 = a[11];
-    const a30 = a[12], a31 = a[13], a32 = a[14], a33 = a[15];
-    for (let i = 0; i < 4; i++) {
-      const b0 = b[i * 4], b1 = b[i * 4 + 1], b2 = b[i * 4 + 2], b3 = b[i * 4 + 3];
-      out[i * 4] = a00 * b0 + a10 * b1 + a20 * b2 + a30 * b3;
-      out[i * 4 + 1] = a01 * b0 + a11 * b1 + a21 * b2 + a31 * b3;
-      out[i * 4 + 2] = a02 * b0 + a12 * b1 + a22 * b2 + a32 * b3;
-      out[i * 4 + 3] = a03 * b0 + a13 * b1 + a23 * b2 + a33 * b3;
-    }
-    return out;
-  }
-
   function mat4Perspective(fovyRad, aspect, near, far) {
     const f = 1.0 / Math.tan(fovyRad * 0.5);
     const nf = 1.0 / (near - far);
@@ -1097,9 +1088,8 @@
     const cx = Math.cos(pitchRad), sx = Math.sin(pitchRad);
     const cz = Math.cos(rollRad), sz = Math.sin(rollRad);
 
-    // R = Ry(yaw) * Rx(pitch) * Rz(roll)
     const r00 = cy * cz + sy * sx * sz;
-    const r01 = cy * (-sz) + sy * sx * cz;
+    const r01 = -cy * sz + sy * sx * cz;
     const r02 = sy * cx;
 
     const r10 = cx * sz;
@@ -1201,19 +1191,26 @@
     return p;
   }
 
+  // Upgraded Metallic Blinn-Phong + Hemisphere + Dynamic Muzzle Flash Shader
   const sceneProg = createProgram(
     `
     attribute vec3 aPos;
     attribute vec3 aNorm;
+    attribute vec3 aCol;
+    attribute vec2 aMat;
     uniform mat4 uProj;
     uniform mat4 uView;
     uniform mat4 uModel;
     varying vec3 vWorldPos;
     varying vec3 vNorm;
+    varying vec3 vCol;
+    varying vec2 vMat;
     void main() {
       vec4 wp = uModel * vec4(aPos, 1.0);
       vWorldPos = wp.xyz;
       vNorm = mat3(uModel) * aNorm;
+      vCol = aCol;
+      vMat = aMat;
       gl_Position = uProj * uView * wp;
     }
     `,
@@ -1221,24 +1218,56 @@
     precision mediump float;
     varying vec3 vWorldPos;
     varying vec3 vNorm;
-    uniform vec3 uColor;
-    uniform float uEmissive;
+    varying vec3 vCol;
+    varying vec2 vMat;
+
+    uniform vec3 uTint;
+    uniform float uEmissiveBoost;
     uniform float uAlpha;
     uniform vec3 uLightDir;
     uniform vec3 uEyePos;
     uniform float uFogAmount;
     uniform vec3 uFogColor;
+    uniform vec3 uMuzzlePos;
+    uniform vec3 uMuzzleCol;
+    uniform float uMuzzlePow;
+
     void main() {
       vec3 N = normalize(vNorm);
       vec3 L = normalize(uLightDir);
       vec3 V = normalize(uEyePos - vWorldPos);
-      float diff = max(dot(N, L), 0.0) * 0.68 + 0.32;
-      float rim = pow(1.0 - max(dot(N, V), 0.0), 2.5) * 0.45;
-      vec3 baseCol = uColor * mix(diff, 1.0, uEmissive) + uColor * rim * (1.0 - uEmissive * 0.5);
+      vec3 H = normalize(L + V);
+
+      vec3 albedo = vCol * uTint;
+      float emissive = clamp(vMat.x + uEmissiveBoost, 0.0, 1.0);
+      float specStr = vMat.y;
+
+      float hemi = N.y * 0.5 + 0.5;
+      vec3 amb = mix(vec3(0.08, 0.09, 0.13), vec3(0.28, 0.34, 0.46), hemi);
+
+      float ndl = max(dot(N, L), 0.0);
+      float diff = ndl * 0.85;
+      float shininess = mix(12.0, 56.0, specStr);
+      float spec = pow(max(dot(N, H), 0.0), shininess) * specStr * 0.90 * step(0.01, ndl);
+
+      vec3 L2 = normalize(vec3(-0.65, 0.25, -0.7));
+      float backDiff = max(dot(N, L2), 0.0) * 0.26;
+      float fresnel = pow(1.0 - max(dot(N, V), 0.0), 3.0) * (0.20 + 0.48 * specStr);
+
+      vec3 toMuz = uMuzzlePos - vWorldPos;
+      float muzDist = length(toMuz);
+      float muzAtten = uMuzzlePow / (1.0 + muzDist * muzDist * 1.45);
+      float muzNdl = max(dot(N, toMuz / max(muzDist, 0.001)), 0.0);
+      vec3 muzLight = uMuzzleCol * muzAtten * (0.35 + 0.65 * muzNdl);
+
+      vec3 lit = albedo * (amb + diff + backDiff) + vec3(spec) + albedo * fresnel * 0.45 + muzLight * (0.35 + 0.65 * albedo);
+      vec3 finalRgb = mix(lit, albedo * 1.35, emissive);
+
       float dist = length(uEyePos - vWorldPos);
-      float fogFactor = clamp((dist - 14.0) / 38.0, 0.0, 1.0) * uFogAmount;
-      vec3 finalCol = mix(baseCol, uFogColor, fogFactor);
-      gl_FragColor = vec4(finalCol, uAlpha);
+      float fogFactor = clamp((dist - 18.0) / 46.0, 0.0, 1.0) * uFogAmount;
+      finalRgb = mix(finalRgb, uFogColor, fogFactor);
+
+      gl_FragColor = vec4(finalRgb, uAlpha);
     }
     `
   );
@@ -1267,16 +1296,21 @@
   const sceneLoc = {
     aPos: gl.getAttribLocation(sceneProg, "aPos"),
     aNorm: gl.getAttribLocation(sceneProg, "aNorm"),
+    aCol: gl.getAttribLocation(sceneProg, "aCol"),
+    aMat: gl.getAttribLocation(sceneProg, "aMat"),
     uProj: gl.getUniformLocation(sceneProg, "uProj"),
     uView: gl.getUniformLocation(sceneProg, "uView"),
     uModel: gl.getUniformLocation(sceneProg, "uModel"),
-    uColor: gl.getUniformLocation(sceneProg, "uColor"),
-    uEmissive: gl.getUniformLocation(sceneProg, "uEmissive"),
+    uTint: gl.getUniformLocation(sceneProg, "uTint"),
+    uEmissiveBoost: gl.getUniformLocation(sceneProg, "uEmissiveBoost"),
     uAlpha: gl.getUniformLocation(sceneProg, "uAlpha"),
     uLightDir: gl.getUniformLocation(sceneProg, "uLightDir"),
     uEyePos: gl.getUniformLocation(sceneProg, "uEyePos"),
     uFogAmount: gl.getUniformLocation(sceneProg, "uFogAmount"),
-    uFogColor: gl.getUniformLocation(sceneProg, "uFogColor")
+    uFogColor: gl.getUniformLocation(sceneProg, "uFogColor"),
+    uMuzzlePos: gl.getUniformLocation(sceneProg, "uMuzzlePos"),
+    uMuzzleCol: gl.getUniformLocation(sceneProg, "uMuzzleCol"),
+    uMuzzlePow: gl.getUniformLocation(sceneProg, "uMuzzlePow")
   };
 
   const bgLoc = {
@@ -1286,109 +1320,662 @@
     uTex: gl.getUniformLocation(bgProg, "uTex")
   };
 
-  // --- Geometry Builders ---
-  function createMeshBuffer(verts) {
-    const buf = gl.createBuffer();
-    gl.bindBuffer(gl.ARRAY_BUFFER, buf);
-    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(verts), gl.STATIC_DRAW);
-    return { buf, count: verts.length / 6 };
-  }
+  // --- High-Detail Procedural MeshBuilder ---
+  // Vertex layout: 11 floats = [px, py, pz, nx, ny, nz, r, g, b, emissive, spec]
+  const STRIDE = 44;
 
-  function pushTri(arr, a, b, c) {
-    const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
-    const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
-    let nx = uy * vz - uz * vy;
-    let ny = uz * vx - ux * vz;
-    let nz = ux * vy - uy * vx;
-    const len = Math.hypot(nx, ny, nz) || 1;
-    nx /= len; ny /= len; nz /= len;
-    arr.push(a[0], a[1], a[2], nx, ny, nz);
-    arr.push(b[0], b[1], b[2], nx, ny, nz);
-    arr.push(c[0], c[1], c[2], nx, ny, nz);
-  }
-
-  function buildCubeMesh() {
-    const v = [];
-    const faces = [
-      [[-0.5,-0.5,0.5], [0.5,-0.5,0.5], [0.5,0.5,0.5], [-0.5,0.5,0.5]],
-      [[0.5,-0.5,-0.5], [-0.5,-0.5,-0.5], [-0.5,0.5,-0.5], [0.5,0.5,-0.5]],
-      [[-0.5,0.5,0.5], [0.5,0.5,0.5], [0.5,0.5,-0.5], [-0.5,0.5,-0.5]],
-      [[-0.5,-0.5,-0.5], [0.5,-0.5,-0.5], [0.5,-0.5,0.5], [-0.5,-0.5,0.5]],
-      [[0.5,-0.5,0.5], [0.5,-0.5,-0.5], [0.5,0.5,-0.5], [0.5,0.5,0.5]],
-      [[-0.5,-0.5,-0.5], [-0.5,-0.5,0.5], [-0.5,0.5,0.5], [-0.5,0.5,-0.5]]
+  function xformPt(p, m) {
+    return [
+      m[0] * p[0] + m[4] * p[1] + m[8] * p[2] + m[12],
+      m[1] * p[0] + m[5] * p[1] + m[9] * p[2] + m[13],
+      m[2] * p[0] + m[6] * p[1] + m[10] * p[2] + m[14]
     ];
-    for (const f of faces) {
-      pushTri(v, f[0], f[1], f[2]);
-      pushTri(v, f[0], f[2], f[3]);
-    }
-    return createMeshBuffer(v);
   }
 
-  function buildOctaMesh() {
-    const v = [];
-    const top = [0, 0.5, 0], bot = [0, -0.5, 0];
-    const p = [[0.5,0,0], [0,0,0.5], [-0.5,0,0], [0,0,-0.5]];
+  function xformNorm(n, m) {
+    const x = m[0] * n[0] + m[4] * n[1] + m[8] * n[2];
+    const y = m[1] * n[0] + m[5] * n[1] + m[9] * n[2];
+    const z = m[2] * n[0] + m[6] * n[1] + m[10] * n[2];
+    const l = Math.hypot(x, y, z) || 1;
+    return [x / l, y / l, z / l];
+  }
+
+  class MeshBuilder {
+    constructor() {
+      this.data = [];
+    }
+
+    pushV(p, n, col, em, spec) {
+      this.data.push(p[0], p[1], p[2], n[0], n[1], n[2], col[0], col[1], col[2], em, spec);
+    }
+
+    pushFlatTri(a, b, c, col, em, spec) {
+      const ux = b[0] - a[0], uy = b[1] - a[1], uz = b[2] - a[2];
+      const vx = c[0] - a[0], vy = c[1] - a[1], vz = c[2] - a[2];
+      let nx = uy * vz - uz * vy;
+      let ny = uz * vx - ux * vz;
+      let nz = ux * vy - uy * vx;
+      const len = Math.hypot(nx, ny, nz) || 1;
+      const n = [nx / len, ny / len, nz / len];
+      this.pushV(a, n, col, em, spec);
+      this.pushV(b, n, col, em, spec);
+      this.pushV(c, n, col, em, spec);
+    }
+
+    addBox(pos, size, col, em = 0, spec = 0.5, rot = [0, 0, 0]) {
+      const m = mat4Compose(pos, rot[1], rot[0], rot[2], [1, 1, 1]);
+      const hx = size[0] * 0.5, hy = size[1] * 0.5, hz = size[2] * 0.5;
+      const faces = [
+        [[-hx,-hy,hz], [hx,-hy,hz], [hx,hy,hz], [-hx,hy,hz]],
+        [[hx,-hy,-hz], [-hx,-hy,-hz], [-hx,hy,-hz], [hx,hy,-hz]],
+        [[-hx,hy,hz], [hx,hy,hz], [hx,hy,-hz], [-hx,hy,-hz]],
+        [[-hx,-hy,-hz], [hx,-hy,-hz], [hx,-hy,hz], [-hx,-hy,hz]],
+        [[hx,-hy,hz], [hx,-hy,-hz], [hx,hy,-hz], [hx,hy,hz]],
+        [[-hx,-hy,-hz], [-hx,-hy,hz], [-hx,hy,hz], [-hx,hy,-hz]]
+      ];
+      for (const f of faces) {
+        const a = xformPt(f[0], m), b = xformPt(f[1], m), c = xformPt(f[2], m), d = xformPt(f[3], m);
+        this.pushFlatTri(a, b, c, col, em, spec);
+        this.pushFlatTri(a, c, d, col, em, spec);
+      }
+    }
+
+    addChamferBox(pos, size, bevel, col, em = 0, spec = 0.65, rot = [0, 0, 0]) {
+      const m = mat4Compose(pos, rot[1], rot[0], rot[2], [1, 1, 1]);
+      const hx = size[0] * 0.5, hy = size[1] * 0.5, hz = size[2] * 0.5;
+      const b = Math.min(bevel, hx * 0.45, hy * 0.45, hz * 0.45);
+      if (b <= 0.0005) {
+        this.addBox(pos, size, col, em, spec, rot);
+        return;
+      }
+
+      const makeLoop = (ix, iy, z) => {
+        const x1 = Math.max(0.0001, hx - ix), y1 = Math.max(0.0001, hy - iy);
+        const xb = Math.max(0.0001, x1 - b), yb = Math.max(0.0001, y1 - b);
+        return [
+          [xb, y1, z], [-xb, y1, z], [-x1, yb, z], [-x1, -yb, z],
+          [-xb, -y1, z], [xb, -y1, z], [x1, -yb, z], [x1, yb, z]
+        ];
+      };
+
+      const rings = [
+        makeLoop(b, b, -hz),
+        makeLoop(0, 0, -hz + b),
+        makeLoop(0, 0, hz - b),
+        makeLoop(b, b, hz)
+      ];
+
+      for (let r = 0; r < 3; r++) {
+        const r0 = rings[r], r1 = rings[r + 1];
+        for (let i = 0; i < 8; i++) {
+          const n = (i + 1) % 8;
+          const p0 = xformPt(r0[i], m), p1 = xformPt(r0[n], m);
+          const p2 = xformPt(r1[n], m), p3 = xformPt(r1[i], m);
+          this.pushFlatTri(p0, p1, p2, col, em, spec);
+          this.pushFlatTri(p0, p2, p3, col, em, spec);
+        }
+      }
+
+      const cBack = xformPt([0, 0, -hz], m);
+      const cFront = xformPt([0, 0, hz], m);
+      for (let i = 0; i < 8; i++) {
+        const n = (i + 1) % 8;
+        this.pushFlatTri(cBack, xformPt(rings[0][n], m), xformPt(rings[0][i], m), col, em, spec);
+        this.pushFlatTri(cFront, xformPt(rings[3][i], m), xformPt(rings[3][n], m), col, em, spec);
+      }
+    }
+
+    addWedge(pos, size, col, em = 0, spec = 0.65, rot = [0, 0, 0], tipScaleX = 0.25, tipOffsetY = 0) {
+      const m = mat4Compose(pos, rot[1], rot[0], rot[2], [1, 1, 1]);
+      const hx = size[0] * 0.5, hy = size[1] * 0.5, hz = size[2] * 0.5;
+      const tx = hx * tipScaleX;
+      const back = [[-hx,-hy,hz], [hx,-hy,hz], [hx,hy,hz], [-hx,hy,hz]];
+      const front = [[-tx,-hy*0.5+tipOffsetY,-hz], [tx,-hy*0.5+tipOffsetY,-hz], [tx,hy*0.5+tipOffsetY,-hz], [-tx,hy*0.5+tipOffsetY,-hz]];
+
+      const q = (a, b, c, d) => {
+        const pa = xformPt(a, m), pb = xformPt(b, m), pc = xformPt(c, m), pd = xformPt(d, m);
+        this.pushFlatTri(pa, pb, pc, col, em, spec);
+        this.pushFlatTri(pa, pc, pd, col, em, spec);
+      };
+      q(back[0], back[1], back[2], back[3]);
+      q(front[1], front[0], front[3], front[2]);
+      q(back[3], back[2], front[2], front[3]);
+      q(front[0], front[1], back[1], back[0]);
+      q(back[1], front[1], front[2], back[2]);
+      q(front[0], back[0], back[3], front[3]);
+    }
+
+    addCylinder(pos, rBot, rTop, height, segs, col, em = 0, spec = 0.7, rot = [0, 0, 0], smooth = true, caps = true) {
+      const m = mat4Compose(pos, rot[1], rot[0], rot[2], [1, 1, 1]);
+      const hy = height * 0.5;
+      const slopeY = (rBot - rTop) / Math.max(height, 0.001);
+
+      for (let i = 0; i < segs; i++) {
+        const a0 = (i / segs) * Math.PI * 2;
+        const a1 = ((i + 1) / segs) * Math.PI * 2;
+        const c0 = Math.cos(a0), s0 = Math.sin(a0);
+        const c1 = Math.cos(a1), s1 = Math.sin(a1);
+
+        const b0 = xformPt([c0 * rBot, -hy, -s0 * rBot], m);
+        const b1 = xformPt([c1 * rBot, -hy, -s1 * rBot], m);
+        const t0 = xformPt([c0 * rTop, hy, -s0 * rTop], m);
+        const t1 = xformPt([c1 * rTop, hy, -s1 * rTop], m);
+
+        if (smooth) {
+          const n0 = xformNorm([c0, slopeY, -s0], m);
+          const n1 = xformNorm([c1, slopeY, -s1], m);
+          this.pushV(b0, n0, col, em, spec);
+          this.pushV(b1, n1, col, em, spec);
+          this.pushV(t1, n1, col, em, spec);
+          this.pushV(b0, n0, col, em, spec);
+          this.pushV(t1, n1, col, em, spec);
+          this.pushV(t0, n0, col, em, spec);
+        } else {
+          this.pushFlatTri(b0, b1, t1, col, em, spec);
+          this.pushFlatTri(b0, t1, t0, col, em, spec);
+        }
+
+        if (caps) {
+          if (rTop > 0.0001) {
+            this.pushFlatTri(xformPt([0, hy, 0], m), t0, t1, col, em, spec);
+          }
+          if (rBot > 0.0001) {
+            this.pushFlatTri(xformPt([0, -hy, 0], m), b1, b0, col, em, spec);
+          }
+        }
+      }
+    }
+
+    addSphere(pos, radius, latSegs, lonSegs, col, em = 0, spec = 0.85, scale = [1, 1, 1], rot = [0, 0, 0]) {
+      const m = mat4Compose(pos, rot[1], rot[0], rot[2], [1, 1, 1]);
+      for (let i = 0; i < latSegs; i++) {
+        const th0 = (i / latSegs) * Math.PI;
+        const th1 = ((i + 1) / latSegs) * Math.PI;
+        const st0 = Math.sin(th0), ct0 = Math.cos(th0);
+        const st1 = Math.sin(th1), ct1 = Math.cos(th1);
+
+        for (let j = 0; j < lonSegs; j++) {
+          const ph0 = (j / lonSegs) * Math.PI * 2;
+          const ph1 = ((j + 1) / lonSegs) * Math.PI * 2;
+          const cp0 = Math.cos(ph0), sp0 = Math.sin(ph0);
+          const cp1 = Math.cos(ph1), sp1 = Math.sin(ph1);
+
+          const mk = (st, ct, cp, sp) => {
+            const p = [st * cp * radius * scale[0], ct * radius * scale[1], -st * sp * radius * scale[2]];
+            const n = [st * cp / scale[0], ct / scale[1], -st * sp / scale[2]];
+            return { p: xformPt(p, m), n: xformNorm(n, m) };
+          };
+
+          const v00 = mk(st0, ct0, cp0, sp0);
+          const v10 = mk(st1, ct1, cp0, sp0);
+          const v11 = mk(st1, ct1, cp1, sp1);
+          const v01 = mk(st0, ct0, cp1, sp1);
+
+          if (i > 0) {
+            this.pushV(v00.p, v00.n, col, em, spec);
+            this.pushV(v10.p, v10.n, col, em, spec);
+            this.pushV(v01.p, v01.n, col, em, spec);
+          }
+          if (i < latSegs - 1) {
+            this.pushV(v10.p, v10.n, col, em, spec);
+            this.pushV(v11.p, v11.n, col, em, spec);
+            this.pushV(v01.p, v01.n, col, em, spec);
+          }
+        }
+      }
+    }
+
+    addTorus(pos, majorR, minorR, segs, tubeSegs, col, em = 0, spec = 0.75, rot = [0, 0, 0]) {
+      const m = mat4Compose(pos, rot[1], rot[0], rot[2], [1, 1, 1]);
+      for (let i = 0; i < segs; i++) {
+        const u0 = (i / segs) * Math.PI * 2;
+        const u1 = ((i + 1) / segs) * Math.PI * 2;
+        const cu0 = Math.cos(u0), su0 = Math.sin(u0);
+        const cu1 = Math.cos(u1), su1 = Math.sin(u1);
+
+        for (let j = 0; j < tubeSegs; j++) {
+          const v0 = (j / tubeSegs) * Math.PI * 2;
+          const v1 = ((j + 1) / tubeSegs) * Math.PI * 2;
+          const cv0 = Math.cos(v0), sv0 = Math.sin(v0);
+          const cv1 = Math.cos(v1), sv1 = Math.sin(v1);
+
+          const mk = (cu, su, cv, sv) => {
+            const r = majorR + minorR * cv;
+            return {
+              p: xformPt([r * cu, r * su, minorR * sv], m),
+              n: xformNorm([cv * cu, cv * su, sv], m)
+            };
+          };
+
+          const a = mk(cu0, su0, cv0, sv0);
+          const b = mk(cu1, su1, cv0, sv0);
+          const c = mk(cu1, su1, cv1, sv1);
+          const d = mk(cu0, su0, cv1, sv1);
+
+          this.pushV(a.p, a.n, col, em, spec);
+          this.pushV(b.p, b.n, col, em, spec);
+          this.pushV(c.p, c.n, col, em, spec);
+          this.pushV(a.p, a.n, col, em, spec);
+          this.pushV(c.p, c.n, col, em, spec);
+          this.pushV(d.p, d.n, col, em, spec);
+        }
+      }
+    }
+
+    build() {
+      const buf = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, buf);
+      gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(this.data), gl.STATIC_DRAW);
+      return { buf, count: this.data.length / 11 };
+    }
+  }
+
+  // --- Palette Materials ---
+  const MAT = {
+    GUNMETAL: [0.18, 0.21, 0.28],
+    TITANIUM: [0.36, 0.41, 0.49],
+    DARK_CARBON: [0.08, 0.09, 0.12],
+    ARMOR_SLATE: [0.15, 0.17, 0.24],
+    COPPER: [0.78, 0.46, 0.22],
+    GLASS: [0.05, 0.07, 0.11],
+    CYAN: [0.0, 0.90, 1.0],
+    EMERALD: [0.14, 1.0, 0.58],
+    VIOLET: [0.78, 0.32, 1.0],
+    CRIMSON: [1.0, 0.18, 0.34],
+    AMBER: [1.0, 0.58, 0.12],
+    WHITE: [1.0, 1.0, 1.0]
+  };
+
+  // --- Build All Detailed 3D Models ---
+  function buildWeapon01Pulse() {
+    const body = new MeshBuilder();
+    const slide = new MeshBuilder();
+    const mag = new MeshBuilder();
+
+    // Lower receiver & trigger guard
+    body.addChamferBox([0, -0.025, 0.02], [0.052, 0.044, 0.24], 0.008, MAT.DARK_CARBON, 0, 0.35);
+    body.addChamferBox([0, -0.09, 0.085], [0.036, 0.11, 0.045], 0.006, MAT.DARK_CARBON, 0, 0.18, [0.28, 0, 0]);
+    body.addBox([0, -0.068, 0.02], [0.012, 0.007, 0.06], MAT.GUNMETAL, 0, 0.6);
+    body.addBox([0, -0.056, -0.008], [0.012, 0.026, 0.007], MAT.GUNMETAL, 0, 0.6);
+    body.addBox([0, -0.054, 0.034], [0.007, 0.022, 0.01], MAT.TITANIUM, 0, 0.8, [0.2, 0, 0]);
+    // Buttstock extension
+    body.addChamferBox([0, -0.01, 0.18], [0.042, 0.058, 0.12], 0.008, MAT.GUNMETAL, 0, 0.55);
+    body.addBox([0, -0.02, 0.245], [0.044, 0.085, 0.018], MAT.DARK_CARBON, 0, 0.2);
+
+    // Upper machined receiver + Picatinny rail notches
+    body.addChamferBox([0, 0.02, -0.04], [0.056, 0.052, 0.32], 0.010, MAT.GUNMETAL, 0, 0.72);
+    for (let z = -0.18; z <= 0.08; z += 0.024) {
+      body.addBox([0, 0.049, z], [0.024, 0.007, 0.012], MAT.DARK_CARBON, 0, 0.4);
+    }
+
+    // Holographic Reflex Sight on top rail
+    body.addChamferBox([0, 0.064, 0.02], [0.034, 0.022, 0.058], 0.004, MAT.DARK_CARBON, 0, 0.55);
+    body.addBox([-0.015, 0.088, 0.02], [0.005, 0.032, 0.036], MAT.GUNMETAL, 0, 0.75);
+    body.addBox([0.015, 0.088, 0.02], [0.005, 0.032, 0.036], MAT.GUNMETAL, 0, 0.75);
+    body.addBox([0, 0.104, 0.02], [0.034, 0.005, 0.036], MAT.GUNMETAL, 0, 0.75);
+    body.addSphere([0, 0.089, 0.016], 0.0032, 6, 8, MAT.CYAN, 1.0, 0.0);
+
+    // Handguard + Side glowing plasma conduits + Cooling louvers
+    body.addChamferBox([0, 0.008, -0.27], [0.048, 0.046, 0.18], 0.009, MAT.DARK_CARBON, 0, 0.45);
+    body.addCylinder([-0.026, 0.022, -0.19], 0.006, 0.006, 0.24, 8, MAT.CYAN, 0.95, 0, [Math.PI * 0.5, 0, 0]);
+    body.addCylinder([0.026, 0.022, -0.19], 0.006, 0.006, 0.24, 8, MAT.CYAN, 0.95, 0, [Math.PI * 0.5, 0, 0]);
+
+    // Fluted Inner Barrel + 3-port Muzzle Brake
+    body.addCylinder([0, 0.018, -0.39], 0.013, 0.013, 0.22, 12, MAT.TITANIUM, 0, 0.88, [Math.PI * 0.5, 0, 0]);
+    body.addChamferBox([0, 0.018, -0.475], [0.028, 0.030, 0.055], 0.006, MAT.GUNMETAL, 0, 0.82);
+    body.addCylinder([0, 0.018, -0.502], 0.010, 0.010, 0.012, 10, MAT.CYAN, 1.0, 0, [Math.PI * 0.5, 0, 0]);
+
+    // Animated Bolt Slide
+    slide.addChamferBox([0, 0.034, -0.04], [0.060, 0.024, 0.13], 0.005, MAT.TITANIUM, 0, 0.85);
+    slide.addBox([0.031, 0.034, -0.02], [0.010, 0.010, 0.02], MAT.CYAN, 0.7, 0.4);
+
+    // Detachable Energy Cell Magazine
+    mag.addChamferBox([0, -0.088, -0.065], [0.032, 0.095, 0.048], 0.006, MAT.GUNMETAL, 0, 0.6, [-0.15, 0, 0]);
+    mag.addBox([0, -0.09, -0.065], [0.034, 0.055, 0.012], MAT.CYAN, 0.9, 0, [-0.15, 0, 0]);
+
+    return { body: body.build(), slide: slide.build(), mag: mag.build() };
+  }
+
+  function buildWeapon02Rapid() {
+    const body = new MeshBuilder();
+    const barrels = new MeshBuilder();
+    const mag = new MeshBuilder();
+
+    // Heavy PDW Chassis + Foregrip + Rear Brace
+    body.addChamferBox([0, -0.01, 0.03], [0.068, 0.072, 0.28], 0.012, MAT.ARMOR_SLATE, 0, 0.62);
+    body.addChamferBox([0, -0.085, 0.11], [0.036, 0.105, 0.044], 0.006, MAT.DARK_CARBON, 0, 0.18, [0.25, 0, 0]);
+    body.addCylinder([0, -0.075, -0.11], 0.016, 0.018, 0.085, 10, MAT.DARK_CARBON, 0, 0.2, [-0.15, 0, 0]);
+    body.addBox([0, 0.005, 0.20], [0.045, 0.065, 0.09], MAT.DARK_CARBON, 0, 0.35);
+
+    // Wide Panoramic Reflex Sight
+    body.addChamferBox([0, 0.045, 0.02], [0.046, 0.026, 0.07], 0.005, MAT.DARK_CARBON, 0, 0.55);
+    body.addTorus([0, 0.072, 0.02], 0.020, 0.004, 14, 6, MAT.GUNMETAL, 0, 0.78);
+    body.addSphere([0, 0.072, 0.016], 0.0032, 6, 8, MAT.EMERALD, 1.0, 0.0);
+
+    // Front Barrel Shroud Housing
+    body.addCylinder([0, 0.012, -0.15], 0.036, 0.036, 0.08, 12, MAT.GUNMETAL, 0, 0.75, [Math.PI * 0.5, 0, 0]);
+
+    // Twin Side Plasma Drum Magazines (animated on reload)
+    for (const sx of [-0.046, 0.046]) {
+      mag.addCylinder([sx, -0.025, -0.03], 0.026, 0.026, 0.11, 12, MAT.GUNMETAL, 0, 0.65, [Math.PI * 0.5, 0, 0]);
+      mag.addCylinder([sx, -0.025, -0.03], 0.0275, 0.0275, 0.04, 12, MAT.EMERALD, 0.9, 0, [Math.PI * 0.5, 0, 0]);
+    }
+
+    // Rotary 4-Barrel Gatling Cluster (rotates around Z)
+    const offsets = [[0.015, 0.015], [-0.015, 0.015], [-0.015, -0.015], [0.015, -0.015]];
+    for (const [ox, oy] of offsets) {
+      barrels.addCylinder([ox, oy, -0.31], 0.008, 0.008, 0.28, 8, MAT.TITANIUM, 0, 0.9, [Math.PI * 0.5, 0, 0]);
+      barrels.addCylinder([ox, oy, -0.44], 0.010, 0.009, 0.024, 8, MAT.GUNMETAL, 0, 0.8, [Math.PI * 0.5, 0, 0]);
+    }
+    barrels.addCylinder([0, 0, -0.31], 0.007, 0.007, 0.26, 8, MAT.EMERALD, 0.95, 0, [Math.PI * 0.5, 0, 0]);
+    barrels.addCylinder([0, 0, -0.25], 0.028, 0.028, 0.022, 12, MAT.DARK_CARBON, 0, 0.5, [Math.PI * 0.5, 0, 0]);
+    barrels.addCylinder([0, 0, -0.39], 0.028, 0.028, 0.022, 12, MAT.DARK_CARBON, 0, 0.5, [Math.PI * 0.5, 0, 0]);
+
+    return { body: body.build(), barrels: barrels.build(), mag: mag.build() };
+  }
+
+  function buildWeapon03RailLance() {
+    const body = new MeshBuilder();
+    const slide = new MeshBuilder();
+    const mag = new MeshBuilder();
+
+    // Heavy Frame & Thumbhole Stock
+    body.addChamferBox([0, -0.01, 0.06], [0.056, 0.070, 0.30], 0.010, MAT.ARMOR_SLATE, 0, 0.7);
+    body.addChamferBox([0, -0.088, 0.13], [0.036, 0.11, 0.046], 0.006, MAT.DARK_CARBON, 0, 0.2, [0.22, 0, 0]);
+    body.addBox([0, -0.02, 0.23], [0.044, 0.076, 0.08], MAT.DARK_CARBON, 0, 0.3);
+
+    // Magnified Long Optic Scope
+    body.addBox([0, 0.045, 0.02], [0.022, 0.024, 0.09], MAT.DARK_CARBON, 0, 0.5);
+    body.addCylinder([0, 0.066, 0.02], 0.016, 0.016, 0.16, 12, MAT.GUNMETAL, 0, 0.82, [Math.PI * 0.5, 0, 0]);
+    body.addCylinder([0, 0.066, -0.075], 0.022, 0.016, 0.045, 12, MAT.GUNMETAL, 0, 0.85, [Math.PI * 0.5, 0, 0]);
+    body.addSphere([0, 0.066, -0.095], 0.018, 6, 10, MAT.VIOLET, 0.75, 0.95, [1, 1, 0.3]);
+
+    // Twin Parallel Tungsten Accelerator Rails (Split Upper/Lower)
+    body.addChamferBox([0, 0.030, -0.37], [0.034, 0.022, 0.56], 0.005, MAT.TITANIUM, 0, 0.9);
+    body.addChamferBox([0, -0.016, -0.37], [0.034, 0.022, 0.56], 0.005, MAT.TITANIUM, 0, 0.9);
+    // Glowing Magnetic Core Channel
+    body.addBox([0, 0.007, -0.36], [0.012, 0.016, 0.54], MAT.VIOLET, 1.0, 0);
+
+    // 6 Copper/Violet Induction Coils wrapping the split rails
+    for (let z = -0.15; z >= -0.58; z -= 0.082) {
+      body.addChamferBox([0, 0.007, z], [0.048, 0.072, 0.022], 0.005, MAT.COPPER, 0, 0.85);
+    }
+
+    // Animated Capacitor Recoil Shroud
+    slide.addChamferBox([0, 0.008, -0.05], [0.064, 0.038, 0.14], 0.006, MAT.GUNMETAL, 0, 0.8);
+    slide.addBox([0, 0.008, -0.05], [0.066, 0.012, 0.10], MAT.VIOLET, 0.95, 0);
+
+    // Heavy Ventral Capacitor Block
+    mag.addChamferBox([0, -0.070, -0.05], [0.040, 0.068, 0.10], 0.006, MAT.GUNMETAL, 0, 0.65);
+    mag.addBox([0, -0.070, -0.05], [0.042, 0.024, 0.07], MAT.VIOLET, 0.95, 0);
+
+    return { body: body.build(), slide: slide.build(), mag: mag.build() };
+  }
+
+  function buildMuzzleFlash() {
+    const mb = new MeshBuilder();
+    mb.addSphere([0, 0, 0], 0.038, 6, 8, MAT.WHITE, 1.0, 0, [0.9, 0.9, 1.6]);
+    mb.addWedge([0, 0, -0.07], [0.16, 0.018, 0.14], MAT.WHITE, 1.0, 0, [0, 0, 0], 0.05);
+    mb.addWedge([0, 0, -0.07], [0.16, 0.018, 0.14], MAT.WHITE, 1.0, 0, [0, 0, Math.PI * 0.5], 0.05);
+    mb.addWedge([0, 0, -0.05], [0.11, 0.014, 0.10], MAT.WHITE, 1.0, 0, [0, 0, Math.PI * 0.25], 0.05);
+    mb.addWedge([0, 0, -0.05], [0.11, 0.014, 0.10], MAT.WHITE, 1.0, 0, [0, 0, -Math.PI * 0.25], 0.05);
+    return mb.build();
+  }
+
+  function buildScoutDrone() {
+    const body = new MeshBuilder();
+    const rotors = new MeshBuilder();
+
+    // Central armored stealth fuselage
+    body.addChamferBox([0, 0, 0], [0.62, 0.26, 0.78], 0.08, MAT.ARMOR_SLATE, 0, 0.75);
+    body.addWedge([0, 0.02, -0.52], [0.46, 0.20, 0.34], MAT.GUNMETAL, 0, 0.78, [0, 0, 0], 0.35);
+    body.addChamferBox([0, 0.14, 0.10], [0.36, 0.10, 0.44], 0.04, MAT.TITANIUM, 0, 0.85);
+    // Tail stabilizers
+    body.addWedge([-0.18, 0.14, 0.42], [0.06, 0.22, 0.28], MAT.DARK_CARBON, 0, 0.5, [0.3, 0, -0.35], 0.2);
+    body.addWedge([0.18, 0.14, 0.42], [0.06, 0.22, 0.28], MAT.DARK_CARBON, 0, 0.5, [0.3, 0, 0.35], 0.2);
+
+    // Recessed sensor eye housing & glowing cyan optical dome
+    body.addCylinder([0, -0.01, -0.56], 0.14, 0.12, 0.10, 14, MAT.DARK_CARBON, 0, 0.65, [Math.PI * 0.5, 0, 0]);
+    body.addSphere([0, -0.01, -0.58], 0.105, 8, 12, MAT.CYAN, 0.95, 0.95, [1, 1, 0.75]);
+
+    // Underside micro-camera pod & antennas
+    body.addSphere([0, -0.16, -0.18], 0.08, 6, 8, MAT.GLASS, 0.1, 0.95);
+    body.addCylinder([-0.12, -0.22, 0.22], 0.012, 0.005, 0.26, 6, MAT.TITANIUM, 0, 0.8);
+    body.addCylinder([0.12, -0.22, 0.22], 0.012, 0.005, 0.26, 6, MAT.TITANIUM, 0, 0.8);
+
+    // 4 Quad-rotor arms + circular ducted fan shrouds
+    const arms = [
+      [-0.58, 0.06, -0.44],
+      [0.58, 0.06, -0.44],
+      [-0.58, 0.06, 0.44],
+      [0.58, 0.06, 0.44]
+    ];
+    for (const [ax, ay, az] of arms) {
+      const ang = Math.atan2(ax, az);
+      body.addBox([ax * 0.5, ay * 0.5, az * 0.5], [0.08, 0.06, 0.66], MAT.DARK_CARBON, 0, 0.55, [0, ang, 0]);
+      body.addTorus([ax, ay, az], 0.25, 0.038, 16, 8, MAT.GUNMETAL, 0, 0.75, [Math.PI * 0.5, 0, 0]);
+      body.addCylinder([ax, ay, az], 0.055, 0.055, 0.09, 10, MAT.TITANIUM, 0, 0.85);
+      body.addSphere([ax, ay - 0.04, az], 0.045, 6, 8, MAT.CYAN, 0.95, 0);
+
+      // Rotor blades
+      rotors.addBox([ax, ay + 0.01, az], [0.42, 0.012, 0.048], MAT.CYAN, 0.75, 0.5);
+      rotors.addBox([ax, ay + 0.01, az], [0.048, 0.012, 0.42], MAT.CYAN, 0.75, 0.5);
+    }
+
+    return { body: body.build(), rotors: rotors.build() };
+  }
+
+  function buildInterceptorDrone() {
+    const mb = new MeshBuilder();
+    // Sleek stealth fuselage
+    mb.addWedge([0, 0, -0.45], [0.46, 0.24, 0.95], MAT.ARMOR_SLATE, 0, 0.8, [0, 0, 0], 0.16);
+    mb.addChamferBox([0, 0.02, 0.28], [0.48, 0.26, 0.65], 0.06, MAT.GUNMETAL, 0, 0.75);
+    // Glossy canopy + optic visor slit
+    mb.addSphere([0, 0.12, -0.22], 0.15, 8, 12, MAT.GLASS, 0.08, 0.98, [0.9, 0.65, 2.2]);
+    mb.addBox([0, 0.06, -0.58], [0.22, 0.036, 0.10], MAT.VIOLET, 0.95, 0);
+
+    // Swept-forward razor wings
+    mb.addWedge([-0.72, -0.02, -0.05], [1.15, 0.06, 0.48], MAT.DARK_CARBON, 0, 0.65, [0.05, 0.35, -0.12], 0.35);
+    mb.addWedge([0.72, -0.02, -0.05], [1.15, 0.06, 0.48], MAT.DARK_CARBON, 0, 0.65, [0.05, -0.35, 0.12], 0.35);
+    // Glowing wingtip strips
+    mb.addBox([-1.22, -0.06, -0.24], [0.10, 0.03, 0.34], MAT.VIOLET, 0.95, 0, [0, 0.35, 0]);
+    mb.addBox([1.22, -0.06, -0.24], [0.10, 0.03, 0.34], MAT.VIOLET, 0.95, 0, [0, -0.35, 0]);
+
+    // Twin Engine Nacelles + Afterburners + Chin Cannons
+    for (const sx of [-0.34, 0.34]) {
+      mb.addCylinder([sx, 0.02, 0.28], 0.13, 0.11, 0.72, 12, MAT.TITANIUM, 0, 0.85, [Math.PI * 0.5, 0, 0]);
+      mb.addTorus([sx, 0.02, -0.08], 0.115, 0.02, 12, 6, MAT.VIOLET, 0.9, 0.5);
+      mb.addCylinder([sx, 0.02, 0.68], 0.04, 0.095, 0.18, 10, MAT.VIOLET, 1.0, 0, [Math.PI * 0.5, 0, 0]);
+      // Under-wing cannon barrel
+      mb.addCylinder([sx * 1.3, -0.10, -0.35], 0.028, 0.022, 0.48, 8, MAT.GUNMETAL, 0, 0.85, [Math.PI * 0.5, 0, 0]);
+    }
+
+    return mb.build();
+  }
+
+  function buildHeavyDrone() {
+    const body = new MeshBuilder();
+    const shield = new MeshBuilder();
+
+    // Bulky armored gunship hull
+    body.addChamferBox([0, 0, 0], [1.05, 0.78, 0.95], 0.16, MAT.ARMOR_SLATE, 0, 0.72);
+    body.addChamferBox([0, 0.38, 0.06], [0.68, 0.22, 0.68], 0.08, MAT.TITANIUM, 0, 0.82);
+
+    // Armored front reactor aperture & glowing amber core
+    body.addTorus([0, 0.0, -0.46], 0.28, 0.055, 16, 8, MAT.GUNMETAL, 0, 0.8);
+    body.addSphere([0, 0.0, -0.42], 0.22, 10, 14, MAT.AMBER, 0.95, 0.9);
+    // Hazard stripes
+    body.addBox([-0.42, 0.24, -0.48], [0.22, 0.07, 0.03], MAT.AMBER, 0.85, 0);
+    body.addBox([0.42, 0.24, -0.48], [0.22, 0.07, 0.03], MAT.AMBER, 0.85, 0);
+
+    // Twin Heavy Side Weapon Pods
+    for (const sx of [-0.78, 0.78]) {
+      body.addChamferBox([sx, -0.04, -0.05], [0.34, 0.40, 0.74], 0.06, MAT.GUNMETAL, 0, 0.75);
+      body.addCylinder([sx, 0.04, -0.52], 0.055, 0.048, 0.34, 10, MAT.TITANIUM, 0, 0.88, [Math.PI * 0.5, 0, 0]);
+      body.addCylinder([sx, -0.10, -0.52], 0.055, 0.048, 0.34, 10, MAT.TITANIUM, 0, 0.88, [Math.PI * 0.5, 0, 0]);
+    }
+
+    // Orbiting Segmented Aegis Shield Ring
+    shield.addTorus([0, 0, 0], 1.18, 0.035, 24, 6, MAT.AMBER, 0.9, 0.3);
     for (let i = 0; i < 4; i++) {
-      const n = (i + 1) % 4;
-      pushTri(v, top, p[n], p[i]);
-      pushTri(v, bot, p[i], p[n]);
+      const a = (i / 4) * Math.PI * 2;
+      const sx = Math.cos(a) * 1.18, sy = Math.sin(a) * 1.18;
+      shield.addChamferBox([sx, sy, 0], [0.48, 0.16, 0.26], 0.04, MAT.TITANIUM, 0, 0.85, [0, 0, a + Math.PI * 0.5]);
     }
-    return createMeshBuffer(v);
+
+    return { body: body.build(), shield: shield.build() };
   }
 
-  function buildCylinderMesh(segs = 12) {
-    const v = [];
-    for (let i = 0; i < segs; i++) {
-      const a0 = (i / segs) * Math.PI * 2;
-      const a1 = ((i + 1) / segs) * Math.PI * 2;
-      const x0 = Math.cos(a0) * 0.5, z0 = Math.sin(a0) * 0.5;
-      const x1 = Math.cos(a1) * 0.5, z1 = Math.sin(a1) * 0.5;
-      const b0 = [x0, -0.5, z0], b1 = [x1, -0.5, z1];
-      const t0 = [x0, 0.5, z0], t1 = [x1, 0.5, z1];
-      pushTri(v, b0, t0, t1);
-      pushTri(v, b0, t1, b1);
-      pushTri(v, [0, 0.5, 0], t1, t0);
-      pushTri(v, [0, -0.5, 0], b0, b1);
+  function buildDreadnoughtBoss() {
+    const body = new MeshBuilder();
+    const ringOuter = new MeshBuilder();
+    const ringInner = new MeshBuilder();
+
+    // Main Multi-Tiered Armored Warship Hull
+    body.addChamferBox([0, 0, 0.2], [2.4, 1.05, 3.4], 0.25, MAT.ARMOR_SLATE, 0, 0.78);
+    body.addWedge([0, -0.05, -2.25], [2.1, 0.88, 1.6], MAT.GUNMETAL, 0, 0.82, [0, 0, 0], 0.28);
+    body.addChamferBox([0, 0.62, 0.45], [1.4, 0.58, 2.0], 0.14, MAT.TITANIUM, 0, 0.85);
+
+    // Command Bridge Tower + Glowing Crimson Viewport
+    body.addChamferBox([0, 1.18, 0.65], [0.88, 0.52, 0.95], 0.10, MAT.GUNMETAL, 0, 0.82);
+    body.addBox([0, 1.24, 0.16], [0.74, 0.11, 0.06], MAT.CRIMSON, 1.0, 0.5);
+
+    // Exposed Central Reactor Core Sphere + Armored Rib Cage
+    body.addSphere([0, 0.05, -1.65], 0.62, 12, 16, MAT.CRIMSON, 0.95, 0.9);
+    body.addTorus([0, 0.05, -1.65], 0.76, 0.08, 18, 8, MAT.DARK_CARBON, 0, 0.75);
+
+    // Massive Flanking Wing Sponsons + Twin Heavy Cannons
+    for (const sx of [-1.75, 1.75]) {
+      body.addChamferBox([sx, -0.08, 0.15], [1.25, 0.58, 2.1], 0.12, MAT.GUNMETAL, 0, 0.76);
+      body.addCylinder([sx - Math.sign(sx) * 0.2, -0.14, -1.35], 0.11, 0.09, 1.2, 10, MAT.TITANIUM, 0, 0.9, [Math.PI * 0.5, 0, 0]);
+      body.addCylinder([sx + Math.sign(sx) * 0.2, -0.14, -1.35], 0.11, 0.09, 1.2, 10, MAT.TITANIUM, 0, 0.9, [Math.PI * 0.5, 0, 0]);
+      body.addBox([sx, 0.23, 0.0], [0.95, 0.06, 1.5], MAT.CRIMSON, 0.85, 0);
     }
-    return createMeshBuffer(v);
+
+    // 4 Rear Capital Thruster Nacelles
+    const thrusters = [[-0.85, 0.22], [0.85, 0.22], [-0.85, -0.25], [0.85, -0.25]];
+    for (const [tx, ty] of thrusters) {
+      body.addCylinder([tx, ty, 2.05], 0.28, 0.24, 0.75, 12, MAT.DARK_CARBON, 0, 0.7, [Math.PI * 0.5, 0, 0]);
+      body.addCylinder([tx, ty, 2.48], 0.08, 0.22, 0.35, 10, MAT.CRIMSON, 1.0, 0, [Math.PI * 0.5, 0, 0]);
+    }
+
+    // Outer Counter-Rotating Armored Emitter Ring
+    ringOuter.addTorus([0, 0, 0], 2.95, 0.09, 28, 8, MAT.TITANIUM, 0, 0.85);
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2;
+      const ex = Math.cos(a) * 2.95, ey = Math.sin(a) * 2.95;
+      ringOuter.addChamferBox([ex, ey, 0], [0.55, 0.38, 0.55], 0.08, MAT.GUNMETAL, 0, 0.8, [0, 0, a]);
+      ringOuter.addSphere([ex, ey, -0.25], 0.16, 8, 10, MAT.CRIMSON, 1.0, 0);
+    }
+
+    // Inner Energy Gyro Ring
+    ringInner.addTorus([0, 0, 0], 2.15, 0.055, 24, 6, MAT.CYAN, 0.95, 0.4);
+
+    return {
+      body: body.build(),
+      ringOuter: ringOuter.build(),
+      ringInner: ringInner.build()
+    };
   }
 
-  function buildRingMesh(segs = 20, inner = 0.78, outer = 1.0, thick = 0.08) {
-    const v = [];
-    const h = thick * 0.5;
-    for (let i = 0; i < segs; i++) {
-      const a0 = (i / segs) * Math.PI * 2;
-      const a1 = ((i + 1) / segs) * Math.PI * 2;
-      const c0 = Math.cos(a0), s0 = Math.sin(a0);
-      const c1 = Math.cos(a1), s1 = Math.sin(a1);
-      const io0 = [c0 * outer, s0 * outer, h], io1 = [c1 * outer, s1 * outer, h];
-      const ii0 = [c0 * inner, s0 * inner, h], ii1 = [c1 * inner, s1 * inner, h];
-      const bo0 = [c0 * outer, s0 * outer, -h], bo1 = [c1 * outer, s1 * outer, -h];
-      const bi0 = [c0 * inner, s0 * inner, -h], bi1 = [c1 * inner, s1 * inner, -h];
-      pushTri(v, ii0, io0, io1); pushTri(v, ii0, io1, ii1);
-      pushTri(v, bi0, bo1, bo0); pushTri(v, bi0, bi1, bo1);
-      pushTri(v, io0, bo0, bo1); pushTri(v, io0, bo1, io1);
-      pushTri(v, ii0, bi1, bi0); pushTri(v, ii0, ii1, bi1);
-    }
-    return createMeshBuffer(v);
-  }
+  function buildArenaProps() {
+    // Player Combat Pad under feet
+    const pad = new MeshBuilder();
+    pad.addCylinder([0, 0.04, 0], 1.75, 1.55, 0.08, 8, MAT.ARMOR_SLATE, 0, 0.65);
+    pad.addCylinder([0, 0.09, 0], 1.35, 1.30, 0.03, 8, MAT.DARK_CARBON, 0, 0.4);
+    pad.addTorus([0, 0.10, 0], 1.42, 0.025, 16, 6, MAT.CYAN, 0.9, 0.2, [Math.PI * 0.5, 0, 0]);
 
-  function buildGridMesh() {
-    const v = [];
+    // Detailed Perimeter Gantry Tower
+    const tower = new MeshBuilder();
+    tower.addChamferBox([0, 0.45, 0], [1.9, 0.9, 1.9], 0.18, MAT.DARK_CARBON, 0, 0.55);
+    // 4 Angled Structural Legs
+    for (const [lx, lz] of [[-0.55,-0.55], [0.55,-0.55], [-0.55,0.55], [0.55,0.55]]) {
+      tower.addBox([lx, 6.0, lz], [0.22, 11.2, 0.22], MAT.GUNMETAL, 0, 0.7);
+    }
+    // Cross Braces
+    for (const y of [2.5, 5.5, 8.5, 11.2]) {
+      tower.addBox([0, y, -0.55], [1.25, 0.16, 0.16], MAT.ARMOR_SLATE, 0, 0.6);
+      tower.addBox([0, y, 0.55], [1.25, 0.16, 0.16], MAT.ARMOR_SLATE, 0, 0.6);
+      tower.addBox([-0.55, y, 0], [0.16, 0.16, 1.25], MAT.ARMOR_SLATE, 0, 0.6);
+      tower.addBox([0.55, y, 0], [0.16, 0.16, 1.25], MAT.ARMOR_SLATE, 0, 0.6);
+    }
+    // Glowing Inner Vertical Conduit + Top Aviation Beacon
+    tower.addCylinder([0, 6.0, 0], 0.12, 0.12, 10.6, 8, MAT.CYAN, 0.92, 0.2);
+    tower.addChamferBox([0, 11.75, 0], [1.45, 0.45, 1.45], 0.10, MAT.TITANIUM, 0, 0.85);
+    tower.addSphere([0, 12.22, 0], 0.18, 8, 10, MAT.CRIMSON, 1.0, 0.5);
+
+    // Grid Floor Lines
+    const gridVerts = [];
     const size = 44, step = 2;
     for (let i = -size; i <= size; i += step) {
-      v.push(i, 0, -size, 0, 1, 0, i, 0, size, 0, 1, 0);
-      v.push(-size, 0, i, 0, 1, 0, size, 0, i, 0, 1, 0);
+      const col = (i % 8 === 0) ? [0.06, 0.24, 0.34] : [0.04, 0.08, 0.14];
+      gridVerts.push(i, 0, -size, 0, 1, 0, col[0], col[1], col[2], 0.9, 0);
+      gridVerts.push(i, 0, size, 0, 1, 0, col[0], col[1], col[2], 0.9, 0);
+      gridVerts.push(-size, 0, i, 0, 1, 0, col[0], col[1], col[2], 0.9, 0);
+      gridVerts.push(size, 0, i, 0, 1, 0, col[0], col[1], col[2], 0.9, 0);
     }
-    return createMeshBuffer(v);
+    const gridBuf = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, gridBuf);
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(gridVerts), gl.STATIC_DRAW);
+
+    // Starfield Dome
+    const starMb = new MeshBuilder();
+    for (let i = 0; i < 110; i++) {
+      const th = Math.random() * Math.PI * 2;
+      const el = 0.12 + Math.random() * 1.15;
+      const r = 52 + Math.random() * 12;
+      const sx = Math.cos(el) * Math.sin(th) * r;
+      const sy = Math.sin(el) * r;
+      const sz = -Math.cos(el) * Math.cos(th) * r;
+      const s = 0.07 + Math.random() * 0.10;
+      const c = Math.random() < 0.25 ? MAT.CYAN : [0.75, 0.85, 1.0];
+      starMb.addSphere([sx, sy, sz], s, 4, 5, c, 1.0, 0);
+    }
+
+    return {
+      pad: pad.build(),
+      tower: tower.build(),
+      grid: { buf: gridBuf, count: gridVerts.length / 11 },
+      stars: starMb.build()
+    };
   }
 
-  const meshes = {
-    cube: buildCubeMesh(),
-    octa: buildOctaMesh(),
-    cyl: buildCylinderMesh(12),
-    ring: buildRingMesh(24, 0.78, 1.0, 0.08),
-    grid: buildGridMesh()
+  function buildSharedPrimitives() {
+    // Plasma Bolt Projectile (Bright core + Outer crimson sheath)
+    const bolt = new MeshBuilder();
+    bolt.addSphere([0, 0, 0], 0.14, 8, 10, MAT.WHITE, 1.0, 0, [0.85, 0.85, 2.2]);
+    bolt.addTorus([0, 0, 0.06], 0.21, 0.032, 12, 6, MAT.CRIMSON, 1.0, 0);
+    bolt.addCylinder([0, 0, 0.25], 0.01, 0.14, 0.45, 8, MAT.CRIMSON, 0.95, 0, [Math.PI * 0.5, 0, 0]);
+
+    // Beam Cylinder (White base tinted per weapon)
+    const beam = new MeshBuilder();
+    beam.addCylinder([0, 0, 0], 0.5, 0.5, 1.0, 10, MAT.WHITE, 1.0, 0);
+
+    // Particle Shard
+    const shard = new MeshBuilder();
+    shard.addWedge([0, 0, 0], [1, 0.6, 1.6], MAT.WHITE, 1.0, 0.6, [0, 0, 0], 0.2);
+
+    // Reticle & Shockwave Ring
+    const ring = new MeshBuilder();
+    ring.addTorus([0, 0, 0], 0.92, 0.07, 24, 6, MAT.WHITE, 1.0, 0);
+
+    return {
+      bolt: bolt.build(),
+      beam: beam.build(),
+      shard: shard.build(),
+      ring: ring.build()
+    };
+  }
+
+  const models = {
+    weapons: [buildWeapon01Pulse(), buildWeapon02Rapid(), buildWeapon03RailLance()],
+    muzzleFlash: buildMuzzleFlash(),
+    scout: buildScoutDrone(),
+    interceptor: buildInterceptorDrone(),
+    heavy: buildHeavyDrone(),
+    boss: buildDreadnoughtBoss(),
+    arena: buildArenaProps(),
+    fx: buildSharedPrimitives()
   };
 
   // Fullscreen quad for AR camera background
@@ -1415,7 +2002,7 @@
   function spawnEnemy(kind) {
     const angle = Math.random() * Math.PI * 2;
     const dist = kind === "boss" ? 18 : (11 + Math.random() * 11);
-    const y = kind === "boss" ? 4.4 : (1.5 + Math.random() * 4.2);
+    const y = kind === "boss" ? 4.5 : (1.6 + Math.random() * 4.2);
     const hpScale = 1 + (game.wave - 1) * 0.14;
 
     if (kind === "boss") {
@@ -1425,10 +2012,10 @@
         baseAngle: angle,
         dist: dist,
         baseY: y,
-        orbitSpeed: 0.24,
-        radius: 2.15,
-        hp: Math.round(520 * hpScale),
-        maxHp: Math.round(520 * hpScale),
+        orbitSpeed: 0.22,
+        radius: 2.35,
+        hp: Math.round(540 * hpScale),
+        maxHp: Math.round(540 * hpScale),
         fireCd: 2.2,
         hitFlash: 0,
         spin: 0,
@@ -1442,8 +2029,8 @@
         baseAngle: angle,
         dist: dist,
         baseY: y,
-        orbitSpeed: (Math.random() < 0.5 ? 1 : -1) * (0.28 + Math.random() * 0.2),
-        radius: 1.05,
+        orbitSpeed: (Math.random() < 0.5 ? 1 : -1) * (0.26 + Math.random() * 0.18),
+        radius: 1.15,
         hp: Math.round(115 * hpScale),
         maxHp: Math.round(115 * hpScale),
         fireCd: 2.0 + Math.random() * 2.0,
@@ -1457,8 +2044,8 @@
         baseAngle: angle,
         dist: dist,
         baseY: y,
-        orbitSpeed: (Math.random() < 0.5 ? 1 : -1) * (0.48 + Math.random() * 0.3),
-        radius: 0.85,
+        orbitSpeed: (Math.random() < 0.5 ? 1 : -1) * (0.48 + Math.random() * 0.28),
+        radius: 0.95,
         hp: Math.round(68 * hpScale),
         maxHp: Math.round(68 * hpScale),
         fireCd: 1.8 + Math.random() * 2.2,
@@ -1472,8 +2059,8 @@
         baseAngle: angle,
         dist: dist,
         baseY: y,
-        orbitSpeed: (Math.random() < 0.5 ? 1 : -1) * (0.36 + Math.random() * 0.28),
-        radius: 0.75,
+        orbitSpeed: (Math.random() < 0.5 ? 1 : -1) * (0.34 + Math.random() * 0.26),
+        radius: 0.85,
         hp: Math.round(45 * hpScale),
         maxHp: Math.round(45 * hpScale),
         fireCd: 2.4 + Math.random() * 2.5,
@@ -1520,6 +2107,7 @@
     game.projectiles.length = 0;
     game.beams.length = 0;
     game.particles.length = 0;
+    game.shockwaves.length = 0;
     game.gameOver = false;
     centerNotice.classList.remove("visible");
     startWave(1);
@@ -1530,20 +2118,33 @@
     for (let i = 0; i < count; i++) {
       const theta = Math.random() * Math.PI * 2;
       const phi = (Math.random() - 0.5) * Math.PI;
-      const spd = 2.5 + Math.random() * 6.5;
+      const spd = 2.8 + Math.random() * 7.2;
       game.particles.push({
         pos: [pos[0], pos[1], pos[2]],
         vel: [
           Math.cos(phi) * Math.cos(theta) * spd,
-          Math.sin(phi) * spd + 1.2,
+          Math.sin(phi) * spd + 1.5,
           Math.cos(phi) * Math.sin(theta) * spd
         ],
+        rot: [Math.random() * 6, Math.random() * 6, Math.random() * 6],
         color: color,
-        life: 0.45 + Math.random() * 0.35,
-        maxLife: 0.8,
-        size: 0.12 + Math.random() * 0.16
+        life: 0.45 + Math.random() * 0.4,
+        maxLife: 0.85,
+        size: 0.14 + Math.random() * 0.18
       });
     }
+  }
+
+  function spawnShockwave(pos, color, maxRadius = 2.4) {
+    game.shockwaves.push({
+      pos: [pos[0], pos[1], pos[2]],
+      color: color,
+      radius: 0.2,
+      maxRadius: maxRadius,
+      life: 0.32,
+      maxLife: 0.32,
+      rot: [Math.random() * Math.PI, Math.random() * Math.PI, 0]
+    });
   }
 
   // --- Combat Raycast & Actions ---
@@ -1560,7 +2161,7 @@
     return null;
   }
 
-  function getMuzzleWorldPos() {
+  function getGunBasis() {
     const yawRad = gunOrient.yaw * DEG2RAD;
     const pitchRad = gunOrient.pitch * DEG2RAD;
     const fwd = dirFromYawPitch(gunOrient.yaw, gunOrient.pitch);
@@ -1570,11 +2171,18 @@
       fwd[2] * right[0] - fwd[0] * right[2],
       fwd[0] * right[1] - fwd[1] * right[0]
     ];
-    const kick = gunOrient.recoil * 0.06;
+    return { yawRad, pitchRad, fwd, right, up };
+  }
+
+  function getMuzzleWorldPos() {
+    const w = WEAPONS[game.weaponIdx];
+    const { fwd, right, up } = getGunBasis();
+    const kick = gunOrient.recoil * 0.065;
+    const forwardLen = Math.abs(w.muzzleZ) + 0.36 - kick;
     return [
-      camState.pos[0] + right[0] * 0.22 - up[0] * 0.19 + fwd[0] * (0.62 - kick),
-      camState.pos[1] + right[1] * 0.22 - up[1] * 0.19 + fwd[1] * (0.62 - kick),
-      camState.pos[2] + right[2] * 0.22 - up[2] * 0.19 + fwd[2] * (0.62 - kick)
+      camState.pos[0] + right[0] * 0.22 - up[0] * 0.19 + fwd[0] * forwardLen,
+      camState.pos[1] + right[1] * 0.22 - up[1] * 0.19 + fwd[1] * forwardLen,
+      camState.pos[2] + right[2] * 0.22 - up[2] * 0.19 + fwd[2] * forwardLen
     ];
   }
 
@@ -1595,19 +2203,22 @@
     game.ammo[game.weaponIdx] -= 1;
     game.fireTimer = w.cooldown;
     gunOrient.recoil = 1.0;
+    gunOrient.muzzleFlash = 1.0;
+    gunOrient.muzzleRot = Math.random() * Math.PI * 2;
+    gunOrient.muzzleColor = w.color;
+    if (w.id === 1) gunOrient.barrelVel = 28.0;
 
     playSfx(w.id === 0 ? "pulse" : (w.id === 1 ? "rapid" : "lance"));
 
     const origin = camState.pos;
     const dir = dirFromYawPitch(gunOrient.yaw, gunOrient.pitch);
 
-    // Check closest enemy or enemy projectile hit
     let bestT = 48.0;
     let hitEnemy = null;
     let hitProj = null;
 
     for (const p of game.projectiles) {
-      const t = raySphereHit(origin, dir, p.pos, p.radius * 1.45);
+      const t = raySphereHit(origin, dir, p.pos, p.radius * 1.5);
       if (t !== null && t < bestT) {
         bestT = t;
         hitProj = p;
@@ -1616,7 +2227,7 @@
     }
 
     for (const e of game.enemies) {
-      const t = raySphereHit(origin, dir, e.pos, e.radius * 1.08);
+      const t = raySphereHit(origin, dir, e.pos, e.radius * 1.06);
       if (t !== null && t < bestT) {
         bestT = t;
         hitEnemy = e;
@@ -1645,11 +2256,13 @@
       game.comboTimer = 3.5;
       playSfx("hit");
       spawnExplosion(hitPos, [1.0, 0.35, 0.4], 8);
+      spawnShockwave(hitPos, [1.0, 0.4, 0.5], 0.9);
     } else if (hitEnemy) {
       hitEnemy.hp -= w.damage;
       hitEnemy.hitFlash = 0.14;
       game.comboTimer = 3.5;
       spawnExplosion(hitPos, w.color, 7);
+      if (w.id === 2) spawnShockwave(hitPos, w.color, 1.4);
 
       if (hitEnemy.hp <= 0) {
         hitEnemy.dead = true;
@@ -1658,9 +2271,11 @@
         game.combo = Math.min(5, game.combo + 1);
         if (hitEnemy.kind === "boss") {
           game.shield = Math.min(100, game.shield + 35);
-          spawnExplosion(hitEnemy.pos, [1.0, 0.25, 0.4], 36);
+          spawnExplosion(hitEnemy.pos, [1.0, 0.25, 0.4], 38);
+          spawnShockwave(hitEnemy.pos, [1.0, 0.25, 0.4], 5.5);
         } else {
           spawnExplosion(hitEnemy.pos, [1.0, 0.55, 0.2], 18);
+          spawnShockwave(hitEnemy.pos, [1.0, 0.55, 0.2], 2.2);
         }
         playSfx("boom");
       } else {
@@ -1815,13 +2430,12 @@
       : (typeof window.orientation === "number" ? window.orientation : 0);
 
     const qDev = quatFromZXY(e.alpha * DEG2RAD, e.beta * DEG2RAD, e.gamma * DEG2RAD);
-    const qWorld = [-Math.SQRT1_2, 0, 0, Math.SQRT1_2]; // Rx(-90 deg)
+    const qWorld = [-Math.SQRT1_2, 0, 0, Math.SQRT1_2];
     const halfScr = -orientAngle * 0.5 * DEG2RAD;
     const qScr = [0, 0, Math.sin(halfScr), Math.cos(halfScr)];
 
     const q = quatMul(quatMul(qWorld, qDev), qScr);
 
-    // Forward vector = rotate (0, 0, -1) by q
     const qx = q[0], qy = q[1], qz = q[2], qw = q[3];
     const fx = -2 * (qx * qz + qw * qy);
     const fy = -2 * (qy * qz - qw * qx);
@@ -1836,7 +2450,6 @@
     headState.yaw = wrapDeg(rawHeadYaw - headState.yawZero);
     headState.pitch = rawHeadPitch;
 
-    // Extract horizon roll from transformed up vector (0, 1, 0)
     const ux = 2 * (qx * qy - qw * qz);
     const uy = 1 - 2 * (qx * qx + qz * qz);
     headState.roll = Math.atan2(-ux, uy) * RAD2DEG;
@@ -2012,7 +2625,6 @@
     sensLabel.textContent = val.toFixed(1);
   });
 
-  // Canvas Drag / Tap Fallback Aim & Cardboard Screen-Tap Trigger
   canvas.addEventListener("pointerdown", (e) => {
     ensureAudio();
     if (menuPanel.classList.contains("open")) {
@@ -2043,13 +2655,11 @@
   window.addEventListener("pointerup", (e) => {
     if (!fallbackState.dragging || e.pointerId !== fallbackState.pointerId) return;
     fallbackState.dragging = false;
-    // Quick screen tap (including Google Cardboard conductive lever) fires weapon!
     if (!fallbackState.moved && performance.now() - fallbackState.downTime < 260) {
       fireWeapon();
     }
   });
 
-  // Desktop Keyboard Fallback
   window.addEventListener("keydown", (e) => {
     if (e.code === "Space") {
       e.preventDefault();
@@ -2135,18 +2745,27 @@
   }
 
   // --- Scene Drawing Helpers ---
-  function drawMesh(mesh, proj, view, model, color, emissive = 0.0, alpha = 1.0) {
+  function bindSceneAttribs() {
+    gl.enableVertexAttribArray(sceneLoc.aPos);
+    gl.enableVertexAttribArray(sceneLoc.aNorm);
+    gl.enableVertexAttribArray(sceneLoc.aCol);
+    gl.enableVertexAttribArray(sceneLoc.aMat);
+  }
+
+  function drawMesh(mesh, proj, view, model, tint = MAT.WHITE, emissiveBoost = 0.0, alpha = 1.0, mode = gl.TRIANGLES) {
     gl.uniformMatrix4fv(sceneLoc.uProj, false, proj);
     gl.uniformMatrix4fv(sceneLoc.uView, false, view);
     gl.uniformMatrix4fv(sceneLoc.uModel, false, model);
-    gl.uniform3fv(sceneLoc.uColor, color);
-    gl.uniform1f(sceneLoc.uEmissive, emissive);
+    gl.uniform3fv(sceneLoc.uTint, tint);
+    gl.uniform1f(sceneLoc.uEmissiveBoost, emissiveBoost);
     gl.uniform1f(sceneLoc.uAlpha, alpha);
 
     gl.bindBuffer(gl.ARRAY_BUFFER, mesh.buf);
-    gl.vertexAttribPointer(sceneLoc.aPos, 3, gl.FLOAT, false, 24, 0);
-    gl.vertexAttribPointer(sceneLoc.aNorm, 3, gl.FLOAT, false, 24, 12);
-    gl.drawArrays(gl.TRIANGLES, 0, mesh.count);
+    gl.vertexAttribPointer(sceneLoc.aPos, 3, gl.FLOAT, false, STRIDE, 0);
+    gl.vertexAttribPointer(sceneLoc.aNorm, 3, gl.FLOAT, false, STRIDE, 12);
+    gl.vertexAttribPointer(sceneLoc.aCol, 3, gl.FLOAT, false, STRIDE, 24);
+    gl.vertexAttribPointer(sceneLoc.aMat, 2, gl.FLOAT, false, STRIDE, 36);
+    gl.drawArrays(mode, 0, mesh.count);
   }
 
   function renderEye(proj, view, eyePos, vpX, vpY, vpW, vpH, nowSec) {
@@ -2157,6 +2776,9 @@
     if (cfg.ar && arVideo.readyState >= 2) {
       gl.disable(gl.DEPTH_TEST);
       gl.useProgram(bgProg);
+
+      if (sceneLoc.aCol >= 0) gl.disableVertexAttribArray(sceneLoc.aCol);
+      if (sceneLoc.aMat >= 0) gl.disableVertexAttribArray(sceneLoc.aMat);
 
       const vidW = arVideo.videoWidth || 1280;
       const vidH = arVideo.videoHeight || 720;
@@ -2190,125 +2812,168 @@
 
     // 2. Setup 3D Scene Shader
     gl.useProgram(sceneProg);
-    gl.enableVertexAttribArray(sceneLoc.aPos);
-    gl.enableVertexAttribArray(sceneLoc.aNorm);
+    bindSceneAttribs();
     gl.uniform3f(sceneLoc.uLightDir, 0.45, 0.85, 0.35);
     gl.uniform3fv(sceneLoc.uEyePos, eyePos);
     gl.uniform1f(sceneLoc.uFogAmount, cfg.ar ? 0.0 : 1.0);
     gl.uniform3f(sceneLoc.uFogColor, 0.031, 0.035, 0.051);
 
-    // 3. VR Environment (Grid Floor + Perimeter Monoliths) when AR is OFF
+    const muzzlePos = getMuzzleWorldPos();
+    gl.uniform3fv(sceneLoc.uMuzzlePos, muzzlePos);
+    gl.uniform3fv(sceneLoc.uMuzzleCol, gunOrient.muzzleColor);
+    gl.uniform1f(sceneLoc.uMuzzlePow, gunOrient.muzzleFlash * 2.2);
+
+    // 3. VR Environment (Combat Pad + Grid Floor + Gantry Towers + Stars) when AR is OFF
     if (!cfg.ar) {
-      const id = mat4Identity();
-      gl.uniformMatrix4fv(sceneLoc.uProj, false, proj);
-      gl.uniformMatrix4fv(sceneLoc.uView, false, view);
-      gl.uniformMatrix4fv(sceneLoc.uModel, false, id);
-      gl.uniform3f(sceneLoc.uColor, 0.08, 0.14, 0.22);
-      gl.uniform1f(sceneLoc.uEmissive, 0.85);
-      gl.uniform1f(sceneLoc.uAlpha, 1.0);
-      gl.bindBuffer(gl.ARRAY_BUFFER, meshes.grid.buf);
-      gl.vertexAttribPointer(sceneLoc.aPos, 3, gl.FLOAT, false, 24, 0);
-      gl.vertexAttribPointer(sceneLoc.aNorm, 3, gl.FLOAT, false, 24, 12);
-      gl.drawArrays(gl.LINES, 0, meshes.grid.count);
+      drawMesh(models.arena.stars, proj, view, mat4Identity());
+      drawMesh(models.arena.grid, proj, view, mat4Identity(), MAT.WHITE, 0, 1.0, gl.LINES);
+      drawMesh(models.arena.pad, proj, view, mat4Identity());
 
       for (let i = 0; i < 8; i++) {
         const a = (i / 8) * Math.PI * 2;
         const px = Math.sin(a) * 28;
         const pz = -Math.cos(a) * 28;
-        drawMesh(meshes.cube, proj, view, mat4Compose([px, 5.5, pz], -a, 0, 0, [1.3, 11.0, 1.3]), [0.09, 0.11, 0.16], 0.0);
-        drawMesh(meshes.cube, proj, view, mat4Compose([px * 0.96, 5.5, pz * 0.96], -a, 0, 0, [0.16, 8.0, 0.16]), [0.0, 0.72, 0.9], 0.95);
+        drawMesh(models.arena.tower, proj, view, mat4Compose([px, 0, pz], -a, 0, 0, [1, 1, 1]));
       }
     }
 
-    // 4. Enemies (Drones & Dreadnought Boss)
+    // 4. Enemies (Realistic Articulated Drones & Dreadnought Boss)
     for (const e of game.enemies) {
-      const flash = e.hitFlash > 0;
+      const tint = e.hitFlash > 0 ? [2.2, 2.2, 2.2] : MAT.WHITE;
+      const emBoost = e.hitFlash > 0 ? 0.7 : 0.0;
+
+      // Face player cleanly with realistic slight bank on strafe
+      const faceYaw = Math.atan2(e.pos[0], e.pos[2]);
+      const distXZ = Math.hypot(e.pos[0], e.pos[2]) || 1;
+      const facePitch = Math.atan2(camState.pos[1] - e.pos[1], distXZ) * 0.45;
+      const bankRoll = clamp(-e.orbitSpeed * 0.35, -0.32, 0.32);
+
       if (e.kind === "boss") {
-        const cCore = flash ? [1, 1, 1] : [1.0, 0.18, 0.34];
-        const cArmor = flash ? [1, 0.8, 0.8] : [0.16, 0.19, 0.28];
-        drawMesh(meshes.octa, proj, view, mat4Compose(e.pos, e.spin, e.spin * 0.4, 0, [2.2, 2.2, 2.2]), cCore, 0.75);
-        drawMesh(meshes.ring, proj, view, mat4Compose(e.pos, nowSec * 1.4, Math.PI * 0.35, 0, [2.2, 2.2, 2.2]), cArmor, 0.15);
-        drawMesh(meshes.ring, proj, view, mat4Compose(e.pos, -nowSec * 1.1, -Math.PI * 0.28, 0, [1.65, 1.65, 1.65]), [0.0, 0.85, 1.0], 0.75);
-        const wingOff = 2.4;
-        const pL = [e.pos[0] + Math.cos(e.spin) * wingOff, e.pos[1], e.pos[2] + Math.sin(e.spin) * wingOff];
-        const pR = [e.pos[0] - Math.cos(e.spin) * wingOff, e.pos[1], e.pos[2] - Math.sin(e.spin) * wingOff];
-        drawMesh(meshes.cube, proj, view, mat4Compose(pL, e.spin, 0, 0, [0.75, 1.35, 0.75]), cArmor, 0.1);
-        drawMesh(meshes.cube, proj, view, mat4Compose(pR, e.spin, 0, 0, [0.75, 1.35, 0.75]), cArmor, 0.1);
+        const bossMat = mat4Compose(e.pos, faceYaw, facePitch * 0.4, Math.sin(nowSec * 0.8) * 0.06, [1, 1, 1]);
+        drawMesh(models.boss.body, proj, view, bossMat, tint, emBoost);
+        drawMesh(models.boss.ringOuter, proj, view, mat4Compose(e.pos, faceYaw, facePitch * 0.4, nowSec * 0.9, [1, 1, 1]), tint, emBoost);
+        drawMesh(models.boss.ringInner, proj, view, mat4Compose(e.pos, faceYaw + nowSec * 1.4, nowSec * 0.7, -nowSec * 1.3, [1, 1, 1]), tint, emBoost);
       } else if (e.kind === "heavy") {
-        const col = flash ? [1, 1, 1] : [1.0, 0.58, 0.12];
-        drawMesh(meshes.octa, proj, view, mat4Compose(e.pos, e.spin, 0, 0, [1.15, 1.15, 1.15]), col, 0.55);
-        drawMesh(meshes.ring, proj, view, mat4Compose(e.pos, e.spin * 1.6, 0.6, 0, [1.05, 1.05, 1.05]), [0.22, 0.26, 0.36], 0.1);
+        const heavyMat = mat4Compose(e.pos, faceYaw, facePitch, bankRoll * 0.5, [1, 1, 1]);
+        drawMesh(models.heavy.body, proj, view, heavyMat, tint, emBoost);
+        drawMesh(models.heavy.shield, proj, view, mat4Compose(e.pos, faceYaw, facePitch, nowSec * 1.6, [1, 1, 1]), tint, emBoost);
       } else if (e.kind === "interceptor") {
-        const col = flash ? [1, 1, 1] : [0.85, 0.28, 1.0];
-        drawMesh(meshes.octa, proj, view, mat4Compose(e.pos, e.spin, 0, 0, [0.85, 0.55, 1.2]), col, 0.6);
-        drawMesh(meshes.cube, proj, view, mat4Compose(e.pos, e.spin, 0, 0, [1.55, 0.14, 0.45]), [0.18, 0.22, 0.32], 0.1);
+        const intMat = mat4Compose(e.pos, faceYaw, facePitch, bankRoll * 1.35, [1, 1, 1]);
+        drawMesh(models.interceptor, proj, view, intMat, tint, emBoost);
       } else {
-        const col = flash ? [1, 1, 1] : [0.0, 0.9, 1.0];
-        drawMesh(meshes.octa, proj, view, mat4Compose(e.pos, e.spin, e.spin * 0.5, 0, [0.85, 0.85, 0.85]), col, 0.55);
-        drawMesh(meshes.ring, proj, view, mat4Compose(e.pos, -e.spin * 1.8, Math.PI * 0.5, 0, [0.82, 0.82, 0.82]), [0.16, 0.22, 0.32], 0.15);
+        const scoutMat = mat4Compose(e.pos, faceYaw, facePitch, bankRoll, [1, 1, 1]);
+        drawMesh(models.scout.body, proj, view, scoutMat, tint, emBoost);
+        drawMesh(models.scout.rotors, proj, view, mat4Compose(e.pos, faceYaw + nowSec * 18, facePitch, bankRoll, [1, 1, 1]), tint, emBoost);
       }
     }
 
-    // 5. Enemy Projectiles
+    // 5. Enemy Plasma Bolts (Oriented along velocity vector)
     for (const p of game.projectiles) {
-      drawMesh(meshes.octa, proj, view, mat4Compose(p.pos, nowSec * 5, nowSec * 4, 0, [0.36, 0.36, 0.36]), [1.0, 0.22, 0.36], 0.95);
+      const pYaw = Math.atan2(-p.vel[0], -p.vel[2]);
+      const pDistXZ = Math.hypot(p.vel[0], p.vel[2]) || 1;
+      const pPitch = Math.atan2(p.vel[1], pDistXZ);
+      drawMesh(models.fx.bolt, proj, view, mat4Compose(p.pos, pYaw, pPitch, nowSec * 8, [1, 1, 1]));
     }
 
-    // 6. Explosion Particles
+    // 6. Explosion Debris Shards & Expanding Shockwave Rings
     for (const pt of game.particles) {
       const s = pt.size * clamp(pt.life / pt.maxLife, 0.1, 1.0);
-      drawMesh(meshes.octa, proj, view, mat4Compose(pt.pos, nowSec * 4, nowSec * 3, 0, [s, s, s]), pt.color, 0.95);
+      drawMesh(models.fx.shard, proj, view, mat4Compose(pt.pos, pt.rot[0] + nowSec * 6, pt.rot[1] + nowSec * 5, pt.rot[2], [s, s, s]), pt.color, 0.85);
     }
 
-    // 7. 3D Laser Blaster + Sight Beam + Active Beams + Stereo 3D Reticle
+    for (const sw of game.shockwaves) {
+      const progress = 1.0 - sw.life / sw.maxLife;
+      const r = sw.radius + (sw.maxRadius - sw.radius) * progress;
+      const alpha = clamp(sw.life / sw.maxLife, 0, 1);
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+      drawMesh(models.fx.ring, proj, view, mat4Compose(sw.pos, sw.rot[0], sw.rot[1], sw.rot[2], [r, r, r]), sw.color, 1.0, alpha);
+      gl.disable(gl.BLEND);
+    }
+
+    // 7. Detailed Active 3D Weapon Model + Animated Slide/Rotors/Mag + Muzzle Flash + 3D Stereo Reticle
     const w = WEAPONS[game.weaponIdx];
-    const gunFwd = dirFromYawPitch(gunOrient.yaw, gunOrient.pitch);
-    const gunYawRad = gunOrient.yaw * DEG2RAD;
-    const gunPitchRad = gunOrient.pitch * DEG2RAD;
-    const gunRight = [Math.cos(gunYawRad), 0, -Math.sin(gunYawRad)];
-    const gunUp = [
-      gunFwd[1] * gunRight[2] - gunFwd[2] * gunRight[1],
-      gunFwd[2] * gunRight[0] - gunFwd[0] * gunRight[2],
-      gunFwd[0] * gunRight[1] - gunFwd[1] * gunRight[0]
-    ];
+    const { yawRad, pitchRad, fwd, right, up } = getGunBasis();
 
-    const kick = gunOrient.recoil * 0.06;
-    const reloadTilt = game.reloading ? Math.sin(nowSec * 14) * 0.12 - 0.35 : 0;
+    const kick = gunOrient.recoil * 0.065;
+    let reloadRoll = 0, reloadPitch = 0, magDropY = 0;
+    if (game.reloading) {
+      const rp = 1.0 - clamp(game.reloadTimer / w.reloadTime, 0, 1);
+      const tiltEase = Math.sin(rp * Math.PI);
+      reloadRoll = -0.38 * tiltEase;
+      reloadPitch = -0.26 * tiltEase;
+      if (rp > 0.12 && rp < 0.85) {
+        magDropY = -0.15 * Math.sin(((rp - 0.12) / 0.73) * Math.PI);
+      }
+    }
+
     const gunPos = [
-      camState.pos[0] + gunRight[0] * 0.22 - gunUp[0] * 0.19 + gunFwd[0] * (0.42 - kick),
-      camState.pos[1] + gunRight[1] * 0.22 - gunUp[1] * 0.19 + gunFwd[1] * (0.42 - kick),
-      camState.pos[2] + gunRight[2] * 0.22 - gunUp[2] * 0.19 + gunFwd[2] * (0.42 - kick)
+      camState.pos[0] + right[0] * 0.22 - up[0] * 0.19 + fwd[0] * (0.38 - kick),
+      camState.pos[1] + right[1] * 0.22 - up[1] * 0.19 + fwd[1] * (0.38 - kick),
+      camState.pos[2] + right[2] * 0.22 - up[2] * 0.19 + fwd[2] * (0.38 - kick)
     ];
 
-    const gYaw = gunYawRad;
-    const gPitch = gunPitchRad + gunOrient.recoil * 0.08 + reloadTilt;
-    drawMesh(meshes.cube, proj, view, mat4Compose(gunPos, gYaw, gPitch, 0, [0.065, 0.085, 0.36]), [0.12, 0.15, 0.22], 0.05);
-    const stripPos = [
-      gunPos[0] + gunUp[0] * 0.048,
-      gunPos[1] + gunUp[1] * 0.048,
-      gunPos[2] + gunUp[2] * 0.048
-    ];
-    drawMesh(meshes.cube, proj, view, mat4Compose(stripPos, gYaw, gPitch, 0, [0.022, 0.016, 0.28]), w.color, 0.95);
+    const gPitch = pitchRad + gunOrient.recoil * 0.085 + reloadPitch;
+    const gunMat = mat4Compose(gunPos, yawRad, gPitch, reloadRoll, [1, 1, 1]);
+    const wModel = models.weapons[game.weaponIdx];
 
+    drawMesh(wModel.body, proj, view, gunMat);
+
+    // Animated Magazine Drop/Snap
+    const magPos = [
+      gunPos[0] + up[0] * magDropY,
+      gunPos[1] + up[1] * magDropY,
+      gunPos[2] + up[2] * magDropY
+    ];
+    drawMesh(wModel.mag, proj, view, mat4Compose(magPos, yawRad, gPitch, reloadRoll, [1, 1, 1]));
+
+    // Weapon-specific moving bolt / rotary barrel assembly
+    if (game.weaponIdx === 1) {
+      drawMesh(wModel.barrels, proj, view, mat4Compose(gunPos, yawRad, gPitch, reloadRoll + gunOrient.barrelSpin, [1, 1, 1]));
+    } else {
+      const slideBack = gunOrient.recoil * 0.045;
+      const slidePos = [
+        gunPos[0] - fwd[0] * slideBack,
+        gunPos[1] - fwd[1] * slideBack,
+        gunPos[2] - fwd[2] * slideBack
+      ];
+      drawMesh(wModel.slide, proj, view, mat4Compose(slidePos, yawRad, gPitch, reloadRoll, [1, 1, 1]));
+    }
+
+    // 3D Starburst Muzzle Flash
+    if (gunOrient.muzzleFlash > 0.05) {
+      const mfScale = 0.75 + gunOrient.muzzleFlash * 0.75;
+      gl.enable(gl.BLEND);
+      gl.blendFunc(gl.SRC_ALPHA, gl.ONE);
+      drawMesh(
+        models.muzzleFlash,
+        proj,
+        view,
+        mat4Compose(muzzlePos, yawRad, gPitch, gunOrient.muzzleRot, [mfScale, mfScale, mfScale]),
+        gunOrient.muzzleColor,
+        1.0,
+        gunOrient.muzzleFlash
+      );
+      gl.disable(gl.BLEND);
+    }
+
+    // Laser Sight & Stereo Reticle
     const reticlePos = [
-      camState.pos[0] + gunFwd[0] * game.reticleDist,
-      camState.pos[1] + gunFwd[1] * game.reticleDist,
-      camState.pos[2] + gunFwd[2] * game.reticleDist
+      camState.pos[0] + fwd[0] * game.reticleDist,
+      camState.pos[1] + fwd[1] * game.reticleDist,
+      camState.pos[2] + fwd[2] * game.reticleDist
     ];
 
-    // Subtle targeting laser sight from muzzle to convergence reticle
-    const muzzle = getMuzzleWorldPos();
-    drawMesh(meshes.cyl, proj, view, mat4AlignBeam(muzzle, reticlePos, 0.0035), w.color, 0.95);
+    drawMesh(models.fx.beam, proj, view, mat4AlignBeam(muzzlePos, reticlePos, 0.0032), w.color, 1.0);
 
-    // 3D Stereo Reticle Ring (scales linearly with distance for crisp angular size in Cardboard)
-    const rScale = game.reticleDist * (game.reticleLocked ? 0.028 : 0.021);
-    const rColor = game.reticleLocked ? [1.0, 0.26, 0.42] : w.color;
-    drawMesh(meshes.ring, proj, view, mat4Compose(reticlePos, gunYawRad, gunPitchRad, nowSec * 1.8, [rScale, rScale, rScale]), rColor, 1.0);
+    const rScale = game.reticleDist * (game.reticleLocked ? 0.028 : 0.020);
+    const rColor = game.reticleLocked ? MAT.CRIMSON : w.color;
+    drawMesh(models.fx.ring, proj, view, mat4Compose(reticlePos, yawRad, pitchRad, nowSec * 1.8, [rScale, rScale, rScale]), rColor, 1.0);
 
     // Active Shot Laser Beams
     for (const b of game.beams) {
       const k = clamp(b.life / b.maxLife, 0.1, 1.0);
-      drawMesh(meshes.cyl, proj, view, mat4AlignBeam(b.p1, b.p2, b.radius * k), b.color, 1.0);
+      drawMesh(models.fx.beam, proj, view, mat4AlignBeam(b.p1, b.p2, b.radius * k), b.color, 1.0);
     }
   }
 
@@ -2325,7 +2990,6 @@
     lastFrameMs = nowMs;
     const nowSec = nowMs * 0.001;
 
-    // Resize canvas cleanly
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
     const targetW = Math.floor(window.innerWidth * dpr);
     const targetH = Math.floor(window.innerHeight * dpr);
@@ -2334,14 +2998,12 @@
       canvas.height = targetH;
     }
 
-    // Upload AR video frame if active
     if (cfg.ar && arVideo.readyState >= 2) {
       gl.bindTexture(gl.TEXTURE_2D, arTex);
       gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true);
       gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, arVideo);
     }
 
-    // Smooth BLE IMU aim
     if (bleState.connected) {
       const smoothK = clamp(dt * 24, 0, 1);
       bleState.smoothYaw = wrapDeg(bleState.smoothYaw + angleDiffDeg(bleState.rawYaw, bleState.smoothYaw) * smoothK);
@@ -2360,7 +3022,6 @@
       }
     }
 
-    // Camera Orientation (Head Gyro vs Follow-Gun vs Fallback)
     if (cfg.headGyro && headState.available && !cfg.followGun) {
       camState.yaw = headState.yaw;
       camState.pitch = headState.pitch;
@@ -2396,7 +3057,6 @@
       baseUp[2] * cr - baseRight[2] * sr
     ];
 
-    // Update Reticle Depth Convergence
     const aimDir = dirFromYawPitch(gunOrient.yaw, gunOrient.pitch);
     let rDist = 22.0;
     let locked = false;
@@ -2410,9 +3070,11 @@
     game.reticleDist = rDist;
     game.reticleLocked = locked;
 
-    // Update Weapons & Timers
     if (game.fireTimer > 0) game.fireTimer = Math.max(0, game.fireTimer - dt);
     gunOrient.recoil = Math.max(0, gunOrient.recoil - dt * 9.5);
+    gunOrient.muzzleFlash = Math.max(0, gunOrient.muzzleFlash - dt * 16.0);
+    gunOrient.barrelSpin += gunOrient.barrelVel * dt;
+    gunOrient.barrelVel = Math.max(0, gunOrient.barrelVel - dt * 36.0);
 
     if (game.reloading) {
       game.reloadTimer -= dt;
@@ -2433,7 +3095,6 @@
       if (game.hitFlash <= 0) damageVignette.classList.remove("hit");
     }
 
-    // Update Enemies & Projectiles
     if (!game.gameOver) {
       for (const e of game.enemies) {
         e.baseAngle += e.orbitSpeed * dt;
@@ -2507,7 +3168,6 @@
       }
     }
 
-    // Update Beams & Particles
     for (const b of game.beams) b.life -= dt;
     game.beams = game.beams.filter((b) => b.life > 0);
 
@@ -2515,12 +3175,14 @@
       pt.pos[0] += pt.vel[0] * dt;
       pt.pos[1] += pt.vel[1] * dt;
       pt.pos[2] += pt.vel[2] * dt;
-      pt.vel[1] -= 4.5 * dt;
+      pt.vel[1] -= 4.8 * dt;
       pt.life -= dt;
     }
     game.particles = game.particles.filter((pt) => pt.life > 0);
 
-    // Clear full canvas & render Mono or SBS Stereo
+    for (const sw of game.shockwaves) sw.life -= dt;
+    game.shockwaves = game.shockwaves.filter((sw) => sw.life > 0);
+
     gl.enable(gl.SCISSOR_TEST);
     gl.viewport(0, 0, canvas.width, canvas.height);
     gl.scissor(0, 0, canvas.width, canvas.height);
@@ -2567,7 +3229,6 @@
 
     gl.disable(gl.SCISSOR_TEST);
 
-    // Refresh DOM HUD at ~15Hz
     hudTick += dt;
     if (hudTick >= 0.066) {
       hudTick = 0;
