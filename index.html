@@ -54,7 +54,6 @@
     z-index: 1;
   }
 
-  /* --- MONO HUD --- */
   #monoHud {
     position: fixed;
     inset: 0;
@@ -166,7 +165,6 @@
     color: var(--green);
   }
 
-  /* Boss Bar Mono */
   .boss-bar-wrap {
     align-self: center;
     width: min(360px, 82vw);
@@ -292,7 +290,6 @@
     min-width: 78px;
   }
 
-  /* --- SBS VR DUAL EYE HUD --- */
   #sbsHud {
     position: fixed;
     inset: 0;
@@ -400,12 +397,11 @@
     display: block;
   }
 
-  /* --- SETTINGS DRAWER --- */
   #menuPanel {
     position: fixed;
     top: 54px;
     right: 12px;
-    width: min(310px, calc(100vw - 24px));
+    width: min(315px, calc(100vw - 24px));
     max-height: calc(100vh - 80px);
     overflow-y: auto;
     z-index: 25;
@@ -464,7 +460,6 @@
     color: var(--text);
   }
 
-  /* --- GAME OVER MODAL --- */
   #centerNotice {
     position: fixed;
     top: 50%;
@@ -556,7 +551,6 @@
 <canvas id="glCanvas"></canvas>
 <div id="damageVignette" class="damage-vignette"></div>
 
-<!-- MONO HUD -->
 <div id="monoHud">
   <div class="top-bar">
     <div class="btn-group">
@@ -611,7 +605,6 @@
   </div>
 </div>
 
-<!-- SBS VR HUD -->
 <div id="sbsHud">
   <div class="sbs-divider"></div>
 
@@ -670,16 +663,11 @@
 
 <button id="exitVrBtn">EXIT VR</button>
 
-<!-- SETTINGS DRAWER -->
 <div id="menuPanel">
   <div class="menu-title">SYSTEM CONFIGURATION</div>
   <div class="setting-row">
-    <span>HEAD GYRO (VR)</span>
-    <button id="optHeadGyro" class="ui-btn active">ON</button>
-  </div>
-  <div class="setting-row">
-    <span>CAMERA FOLLOW GUN</span>
-    <button id="optFollowGun" class="ui-btn">OFF</button>
+    <span>HEAD GYRO MODE</span>
+    <button id="optHeadGyro" class="ui-btn active">VR ONLY</button>
   </div>
   <div class="setting-row">
     <span>INVERT GUN YAW</span>
@@ -705,11 +693,11 @@
     BLE TELEMETRY: <span id="telRate">0 HZ</span><br>
     YAW: <span id="telYaw">0.0</span> | PITCH: <span id="telPitch">0.0</span><br>
     TRG:<span id="telT">0</span> RLD:<span id="telR">0</span> WPN:<span id="telW">0</span> CTR:<span id="telC">0</span><br>
+    HOLD GPIO 23 (1.5S) TO SWAP PITCH AXIS<br>
     KEYS: DRAG=AIM | SPACE=FIRE | R=RELOAD | Q=WPN | C=CTR
   </div>
 </div>
 
-<!-- MONO GAME OVER MODAL -->
 <div id="centerNotice">
   <h2>SHIELD DEPLETED</h2>
   <p id="gameOverStats">WAVE 01 | SCORE 0</p>
@@ -720,11 +708,9 @@
 (() => {
   "use strict";
 
-  // --- BLE UUIDs matching main.py ---
   const SERVICE_UUID = "7b2f1001-9a4e-4c3d-8f12-5a7e9b0c1000";
   const TX_CHAR_UUID = "7b2f1002-9a4e-4c3d-8f12-5a7e9b0c1000";
 
-  // --- Weapons Table ---
   const WEAPONS = [
     {
       id: 0,
@@ -767,7 +753,6 @@
     }
   ];
 
-  // --- DOM Elements ---
   const canvas = document.getElementById("glCanvas");
   const arVideo = document.getElementById("arVideo");
   const damageVignette = document.getElementById("damageVignette");
@@ -810,7 +795,6 @@
   const sbsGameOverEls = document.querySelectorAll(".sbs-gameover");
 
   const optHeadGyro = document.getElementById("optHeadGyro");
-  const optFollowGun = document.getElementById("optFollowGun");
   const optInvYaw = document.getElementById("optInvYaw");
   const optInvPitch = document.getElementById("optInvPitch");
   const optAudio = document.getElementById("optAudio");
@@ -827,12 +811,11 @@
   const telW = document.getElementById("telW");
   const telC = document.getElementById("telC");
 
-  // --- Config & State ---
+  // headGyroMode: "vr" (VR SBS only), "always" (Mono + VR), "off"
   const cfg = {
     sbs: false,
     ar: false,
-    headGyro: true,
-    followGun: false,
+    headGyroMode: "vr",
     invertYaw: false,
     invertPitch: false,
     audio: true,
@@ -858,13 +841,12 @@
 
   const headState = {
     available: false,
-    alpha: 0,
-    beta: 90,
-    gamma: 0,
     yawZero: null,
     yaw: 0,
     pitch: 0,
-    roll: 0
+    fwd: [0, 0, -1],
+    right: [1, 0, 0],
+    up: [0, 1, 0]
   };
 
   const fallbackState = {
@@ -895,7 +877,6 @@
     pos: [0, 1.6, 0],
     yaw: 0,
     pitch: 0,
-    roll: 0,
     forward: [0, 0, -1],
     right: [1, 0, 0],
     up: [0, 1, 0]
@@ -1144,6 +1125,18 @@
     ];
   }
 
+  function quatRotateVec(q, v) {
+    const qx = q[0], qy = q[1], qz = q[2], qw = q[3];
+    const tx = 2 * (qy * v[2] - qz * v[1]);
+    const ty = 2 * (qz * v[0] - qx * v[2]);
+    const tz = 2 * (qx * v[1] - qy * v[0]);
+    return [
+      v[0] + qw * tx + (qy * tz - qz * ty),
+      v[1] + qw * ty + (qz * tx - qx * tz),
+      v[2] + qw * tz + (qx * ty - qy * tx)
+    ];
+  }
+
   function quatFromZXY(alphaRad, betaRad, gammaRad) {
     const c1 = Math.cos(betaRad * 0.5), s1 = Math.sin(betaRad * 0.5);
     const c2 = Math.cos(gammaRad * 0.5), s2 = Math.sin(gammaRad * 0.5);
@@ -1161,6 +1154,14 @@
     const p = pitchDeg * DEG2RAD;
     const cp = Math.cos(p);
     return [-cp * Math.sin(y), Math.sin(p), -cp * Math.cos(y)];
+  }
+
+  function crossRightFwd(right, fwd) {
+    return [
+      right[1] * fwd[2] - right[2] * fwd[1],
+      right[2] * fwd[0] - right[0] * fwd[2],
+      right[0] * fwd[1] - right[1] * fwd[0]
+    ];
   }
 
   // --- WebGL Setup ---
@@ -1191,7 +1192,6 @@
     return p;
   }
 
-  // Upgraded Metallic Blinn-Phong + Hemisphere + Dynamic Muzzle Flash Shader
   const sceneProg = createProgram(
     `
     attribute vec3 aPos;
@@ -1321,7 +1321,6 @@
   };
 
   // --- High-Detail Procedural MeshBuilder ---
-  // Vertex layout: 11 floats = [px, py, pz, nx, ny, nz, r, g, b, emissive, spec]
   const STRIDE = 44;
 
   function xformPt(p, m) {
@@ -1476,12 +1475,8 @@
         }
 
         if (caps) {
-          if (rTop > 0.0001) {
-            this.pushFlatTri(xformPt([0, hy, 0], m), t0, t1, col, em, spec);
-          }
-          if (rBot > 0.0001) {
-            this.pushFlatTri(xformPt([0, -hy, 0], m), b1, b0, col, em, spec);
-          }
+          if (rTop > 0.0001) this.pushFlatTri(xformPt([0, hy, 0], m), t0, t1, col, em, spec);
+          if (rBot > 0.0001) this.pushFlatTri(xformPt([0, -hy, 0], m), b1, b0, col, em, spec);
         }
       }
     }
@@ -1570,7 +1565,6 @@
     }
   }
 
-  // --- Palette Materials ---
   const MAT = {
     GUNMETAL: [0.18, 0.21, 0.28],
     TITANIUM: [0.36, 0.41, 0.49],
@@ -1586,50 +1580,41 @@
     WHITE: [1.0, 1.0, 1.0]
   };
 
-  // --- Build All Detailed 3D Models ---
   function buildWeapon01Pulse() {
     const body = new MeshBuilder();
     const slide = new MeshBuilder();
     const mag = new MeshBuilder();
 
-    // Lower receiver & trigger guard
     body.addChamferBox([0, -0.025, 0.02], [0.052, 0.044, 0.24], 0.008, MAT.DARK_CARBON, 0, 0.35);
     body.addChamferBox([0, -0.09, 0.085], [0.036, 0.11, 0.045], 0.006, MAT.DARK_CARBON, 0, 0.18, [0.28, 0, 0]);
     body.addBox([0, -0.068, 0.02], [0.012, 0.007, 0.06], MAT.GUNMETAL, 0, 0.6);
     body.addBox([0, -0.056, -0.008], [0.012, 0.026, 0.007], MAT.GUNMETAL, 0, 0.6);
     body.addBox([0, -0.054, 0.034], [0.007, 0.022, 0.01], MAT.TITANIUM, 0, 0.8, [0.2, 0, 0]);
-    // Buttstock extension
     body.addChamferBox([0, -0.01, 0.18], [0.042, 0.058, 0.12], 0.008, MAT.GUNMETAL, 0, 0.55);
     body.addBox([0, -0.02, 0.245], [0.044, 0.085, 0.018], MAT.DARK_CARBON, 0, 0.2);
 
-    // Upper machined receiver + Picatinny rail notches
     body.addChamferBox([0, 0.02, -0.04], [0.056, 0.052, 0.32], 0.010, MAT.GUNMETAL, 0, 0.72);
     for (let z = -0.18; z <= 0.08; z += 0.024) {
       body.addBox([0, 0.049, z], [0.024, 0.007, 0.012], MAT.DARK_CARBON, 0, 0.4);
     }
 
-    // Holographic Reflex Sight on top rail
     body.addChamferBox([0, 0.064, 0.02], [0.034, 0.022, 0.058], 0.004, MAT.DARK_CARBON, 0, 0.55);
     body.addBox([-0.015, 0.088, 0.02], [0.005, 0.032, 0.036], MAT.GUNMETAL, 0, 0.75);
     body.addBox([0.015, 0.088, 0.02], [0.005, 0.032, 0.036], MAT.GUNMETAL, 0, 0.75);
     body.addBox([0, 0.104, 0.02], [0.034, 0.005, 0.036], MAT.GUNMETAL, 0, 0.75);
     body.addSphere([0, 0.089, 0.016], 0.0032, 6, 8, MAT.CYAN, 1.0, 0.0);
 
-    // Handguard + Side glowing plasma conduits + Cooling louvers
     body.addChamferBox([0, 0.008, -0.27], [0.048, 0.046, 0.18], 0.009, MAT.DARK_CARBON, 0, 0.45);
     body.addCylinder([-0.026, 0.022, -0.19], 0.006, 0.006, 0.24, 8, MAT.CYAN, 0.95, 0, [Math.PI * 0.5, 0, 0]);
     body.addCylinder([0.026, 0.022, -0.19], 0.006, 0.006, 0.24, 8, MAT.CYAN, 0.95, 0, [Math.PI * 0.5, 0, 0]);
 
-    // Fluted Inner Barrel + 3-port Muzzle Brake
     body.addCylinder([0, 0.018, -0.39], 0.013, 0.013, 0.22, 12, MAT.TITANIUM, 0, 0.88, [Math.PI * 0.5, 0, 0]);
     body.addChamferBox([0, 0.018, -0.475], [0.028, 0.030, 0.055], 0.006, MAT.GUNMETAL, 0, 0.82);
     body.addCylinder([0, 0.018, -0.502], 0.010, 0.010, 0.012, 10, MAT.CYAN, 1.0, 0, [Math.PI * 0.5, 0, 0]);
 
-    // Animated Bolt Slide
     slide.addChamferBox([0, 0.034, -0.04], [0.060, 0.024, 0.13], 0.005, MAT.TITANIUM, 0, 0.85);
     slide.addBox([0.031, 0.034, -0.02], [0.010, 0.010, 0.02], MAT.CYAN, 0.7, 0.4);
 
-    // Detachable Energy Cell Magazine
     mag.addChamferBox([0, -0.088, -0.065], [0.032, 0.095, 0.048], 0.006, MAT.GUNMETAL, 0, 0.6, [-0.15, 0, 0]);
     mag.addBox([0, -0.09, -0.065], [0.034, 0.055, 0.012], MAT.CYAN, 0.9, 0, [-0.15, 0, 0]);
 
@@ -1641,27 +1626,22 @@
     const barrels = new MeshBuilder();
     const mag = new MeshBuilder();
 
-    // Heavy PDW Chassis + Foregrip + Rear Brace
     body.addChamferBox([0, -0.01, 0.03], [0.068, 0.072, 0.28], 0.012, MAT.ARMOR_SLATE, 0, 0.62);
     body.addChamferBox([0, -0.085, 0.11], [0.036, 0.105, 0.044], 0.006, MAT.DARK_CARBON, 0, 0.18, [0.25, 0, 0]);
     body.addCylinder([0, -0.075, -0.11], 0.016, 0.018, 0.085, 10, MAT.DARK_CARBON, 0, 0.2, [-0.15, 0, 0]);
     body.addBox([0, 0.005, 0.20], [0.045, 0.065, 0.09], MAT.DARK_CARBON, 0, 0.35);
 
-    // Wide Panoramic Reflex Sight
     body.addChamferBox([0, 0.045, 0.02], [0.046, 0.026, 0.07], 0.005, MAT.DARK_CARBON, 0, 0.55);
     body.addTorus([0, 0.072, 0.02], 0.020, 0.004, 14, 6, MAT.GUNMETAL, 0, 0.78);
     body.addSphere([0, 0.072, 0.016], 0.0032, 6, 8, MAT.EMERALD, 1.0, 0.0);
 
-    // Front Barrel Shroud Housing
     body.addCylinder([0, 0.012, -0.15], 0.036, 0.036, 0.08, 12, MAT.GUNMETAL, 0, 0.75, [Math.PI * 0.5, 0, 0]);
 
-    // Twin Side Plasma Drum Magazines (animated on reload)
     for (const sx of [-0.046, 0.046]) {
       mag.addCylinder([sx, -0.025, -0.03], 0.026, 0.026, 0.11, 12, MAT.GUNMETAL, 0, 0.65, [Math.PI * 0.5, 0, 0]);
       mag.addCylinder([sx, -0.025, -0.03], 0.0275, 0.0275, 0.04, 12, MAT.EMERALD, 0.9, 0, [Math.PI * 0.5, 0, 0]);
     }
 
-    // Rotary 4-Barrel Gatling Cluster (rotates around Z)
     const offsets = [[0.015, 0.015], [-0.015, 0.015], [-0.015, -0.015], [0.015, -0.015]];
     for (const [ox, oy] of offsets) {
       barrels.addCylinder([ox, oy, -0.31], 0.008, 0.008, 0.28, 8, MAT.TITANIUM, 0, 0.9, [Math.PI * 0.5, 0, 0]);
@@ -1679,33 +1659,26 @@
     const slide = new MeshBuilder();
     const mag = new MeshBuilder();
 
-    // Heavy Frame & Thumbhole Stock
     body.addChamferBox([0, -0.01, 0.06], [0.056, 0.070, 0.30], 0.010, MAT.ARMOR_SLATE, 0, 0.7);
     body.addChamferBox([0, -0.088, 0.13], [0.036, 0.11, 0.046], 0.006, MAT.DARK_CARBON, 0, 0.2, [0.22, 0, 0]);
     body.addBox([0, -0.02, 0.23], [0.044, 0.076, 0.08], MAT.DARK_CARBON, 0, 0.3);
 
-    // Magnified Long Optic Scope
     body.addBox([0, 0.045, 0.02], [0.022, 0.024, 0.09], MAT.DARK_CARBON, 0, 0.5);
     body.addCylinder([0, 0.066, 0.02], 0.016, 0.016, 0.16, 12, MAT.GUNMETAL, 0, 0.82, [Math.PI * 0.5, 0, 0]);
     body.addCylinder([0, 0.066, -0.075], 0.022, 0.016, 0.045, 12, MAT.GUNMETAL, 0, 0.85, [Math.PI * 0.5, 0, 0]);
     body.addSphere([0, 0.066, -0.095], 0.018, 6, 10, MAT.VIOLET, 0.75, 0.95, [1, 1, 0.3]);
 
-    // Twin Parallel Tungsten Accelerator Rails (Split Upper/Lower)
     body.addChamferBox([0, 0.030, -0.37], [0.034, 0.022, 0.56], 0.005, MAT.TITANIUM, 0, 0.9);
     body.addChamferBox([0, -0.016, -0.37], [0.034, 0.022, 0.56], 0.005, MAT.TITANIUM, 0, 0.9);
-    // Glowing Magnetic Core Channel
     body.addBox([0, 0.007, -0.36], [0.012, 0.016, 0.54], MAT.VIOLET, 1.0, 0);
 
-    // 6 Copper/Violet Induction Coils wrapping the split rails
     for (let z = -0.15; z >= -0.58; z -= 0.082) {
       body.addChamferBox([0, 0.007, z], [0.048, 0.072, 0.022], 0.005, MAT.COPPER, 0, 0.85);
     }
 
-    // Animated Capacitor Recoil Shroud
     slide.addChamferBox([0, 0.008, -0.05], [0.064, 0.038, 0.14], 0.006, MAT.GUNMETAL, 0, 0.8);
     slide.addBox([0, 0.008, -0.05], [0.066, 0.012, 0.10], MAT.VIOLET, 0.95, 0);
 
-    // Heavy Ventral Capacitor Block
     mag.addChamferBox([0, -0.070, -0.05], [0.040, 0.068, 0.10], 0.006, MAT.GUNMETAL, 0, 0.65);
     mag.addBox([0, -0.070, -0.05], [0.042, 0.024, 0.07], MAT.VIOLET, 0.95, 0);
 
@@ -1726,24 +1699,19 @@
     const body = new MeshBuilder();
     const rotors = new MeshBuilder();
 
-    // Central armored stealth fuselage
     body.addChamferBox([0, 0, 0], [0.62, 0.26, 0.78], 0.08, MAT.ARMOR_SLATE, 0, 0.75);
     body.addWedge([0, 0.02, -0.52], [0.46, 0.20, 0.34], MAT.GUNMETAL, 0, 0.78, [0, 0, 0], 0.35);
     body.addChamferBox([0, 0.14, 0.10], [0.36, 0.10, 0.44], 0.04, MAT.TITANIUM, 0, 0.85);
-    // Tail stabilizers
     body.addWedge([-0.18, 0.14, 0.42], [0.06, 0.22, 0.28], MAT.DARK_CARBON, 0, 0.5, [0.3, 0, -0.35], 0.2);
     body.addWedge([0.18, 0.14, 0.42], [0.06, 0.22, 0.28], MAT.DARK_CARBON, 0, 0.5, [0.3, 0, 0.35], 0.2);
 
-    // Recessed sensor eye housing & glowing cyan optical dome
     body.addCylinder([0, -0.01, -0.56], 0.14, 0.12, 0.10, 14, MAT.DARK_CARBON, 0, 0.65, [Math.PI * 0.5, 0, 0]);
     body.addSphere([0, -0.01, -0.58], 0.105, 8, 12, MAT.CYAN, 0.95, 0.95, [1, 1, 0.75]);
 
-    // Underside micro-camera pod & antennas
     body.addSphere([0, -0.16, -0.18], 0.08, 6, 8, MAT.GLASS, 0.1, 0.95);
     body.addCylinder([-0.12, -0.22, 0.22], 0.012, 0.005, 0.26, 6, MAT.TITANIUM, 0, 0.8);
     body.addCylinder([0.12, -0.22, 0.22], 0.012, 0.005, 0.26, 6, MAT.TITANIUM, 0, 0.8);
 
-    // 4 Quad-rotor arms + circular ducted fan shrouds
     const arms = [
       [-0.58, 0.06, -0.44],
       [0.58, 0.06, -0.44],
@@ -1757,7 +1725,6 @@
       body.addCylinder([ax, ay, az], 0.055, 0.055, 0.09, 10, MAT.TITANIUM, 0, 0.85);
       body.addSphere([ax, ay - 0.04, az], 0.045, 6, 8, MAT.CYAN, 0.95, 0);
 
-      // Rotor blades
       rotors.addBox([ax, ay + 0.01, az], [0.42, 0.012, 0.048], MAT.CYAN, 0.75, 0.5);
       rotors.addBox([ax, ay + 0.01, az], [0.048, 0.012, 0.42], MAT.CYAN, 0.75, 0.5);
     }
@@ -1767,26 +1734,20 @@
 
   function buildInterceptorDrone() {
     const mb = new MeshBuilder();
-    // Sleek stealth fuselage
     mb.addWedge([0, 0, -0.45], [0.46, 0.24, 0.95], MAT.ARMOR_SLATE, 0, 0.8, [0, 0, 0], 0.16);
     mb.addChamferBox([0, 0.02, 0.28], [0.48, 0.26, 0.65], 0.06, MAT.GUNMETAL, 0, 0.75);
-    // Glossy canopy + optic visor slit
     mb.addSphere([0, 0.12, -0.22], 0.15, 8, 12, MAT.GLASS, 0.08, 0.98, [0.9, 0.65, 2.2]);
     mb.addBox([0, 0.06, -0.58], [0.22, 0.036, 0.10], MAT.VIOLET, 0.95, 0);
 
-    // Swept-forward razor wings
     mb.addWedge([-0.72, -0.02, -0.05], [1.15, 0.06, 0.48], MAT.DARK_CARBON, 0, 0.65, [0.05, 0.35, -0.12], 0.35);
     mb.addWedge([0.72, -0.02, -0.05], [1.15, 0.06, 0.48], MAT.DARK_CARBON, 0, 0.65, [0.05, -0.35, 0.12], 0.35);
-    // Glowing wingtip strips
     mb.addBox([-1.22, -0.06, -0.24], [0.10, 0.03, 0.34], MAT.VIOLET, 0.95, 0, [0, 0.35, 0]);
     mb.addBox([1.22, -0.06, -0.24], [0.10, 0.03, 0.34], MAT.VIOLET, 0.95, 0, [0, -0.35, 0]);
 
-    // Twin Engine Nacelles + Afterburners + Chin Cannons
     for (const sx of [-0.34, 0.34]) {
       mb.addCylinder([sx, 0.02, 0.28], 0.13, 0.11, 0.72, 12, MAT.TITANIUM, 0, 0.85, [Math.PI * 0.5, 0, 0]);
       mb.addTorus([sx, 0.02, -0.08], 0.115, 0.02, 12, 6, MAT.VIOLET, 0.9, 0.5);
       mb.addCylinder([sx, 0.02, 0.68], 0.04, 0.095, 0.18, 10, MAT.VIOLET, 1.0, 0, [Math.PI * 0.5, 0, 0]);
-      // Under-wing cannon barrel
       mb.addCylinder([sx * 1.3, -0.10, -0.35], 0.028, 0.022, 0.48, 8, MAT.GUNMETAL, 0, 0.85, [Math.PI * 0.5, 0, 0]);
     }
 
@@ -1797,25 +1758,20 @@
     const body = new MeshBuilder();
     const shield = new MeshBuilder();
 
-    // Bulky armored gunship hull
     body.addChamferBox([0, 0, 0], [1.05, 0.78, 0.95], 0.16, MAT.ARMOR_SLATE, 0, 0.72);
     body.addChamferBox([0, 0.38, 0.06], [0.68, 0.22, 0.68], 0.08, MAT.TITANIUM, 0, 0.82);
 
-    // Armored front reactor aperture & glowing amber core
     body.addTorus([0, 0.0, -0.46], 0.28, 0.055, 16, 8, MAT.GUNMETAL, 0, 0.8);
     body.addSphere([0, 0.0, -0.42], 0.22, 10, 14, MAT.AMBER, 0.95, 0.9);
-    // Hazard stripes
     body.addBox([-0.42, 0.24, -0.48], [0.22, 0.07, 0.03], MAT.AMBER, 0.85, 0);
     body.addBox([0.42, 0.24, -0.48], [0.22, 0.07, 0.03], MAT.AMBER, 0.85, 0);
 
-    // Twin Heavy Side Weapon Pods
     for (const sx of [-0.78, 0.78]) {
       body.addChamferBox([sx, -0.04, -0.05], [0.34, 0.40, 0.74], 0.06, MAT.GUNMETAL, 0, 0.75);
       body.addCylinder([sx, 0.04, -0.52], 0.055, 0.048, 0.34, 10, MAT.TITANIUM, 0, 0.88, [Math.PI * 0.5, 0, 0]);
       body.addCylinder([sx, -0.10, -0.52], 0.055, 0.048, 0.34, 10, MAT.TITANIUM, 0, 0.88, [Math.PI * 0.5, 0, 0]);
     }
 
-    // Orbiting Segmented Aegis Shield Ring
     shield.addTorus([0, 0, 0], 1.18, 0.035, 24, 6, MAT.AMBER, 0.9, 0.3);
     for (let i = 0; i < 4; i++) {
       const a = (i / 4) * Math.PI * 2;
@@ -1831,20 +1787,16 @@
     const ringOuter = new MeshBuilder();
     const ringInner = new MeshBuilder();
 
-    // Main Multi-Tiered Armored Warship Hull
     body.addChamferBox([0, 0, 0.2], [2.4, 1.05, 3.4], 0.25, MAT.ARMOR_SLATE, 0, 0.78);
     body.addWedge([0, -0.05, -2.25], [2.1, 0.88, 1.6], MAT.GUNMETAL, 0, 0.82, [0, 0, 0], 0.28);
     body.addChamferBox([0, 0.62, 0.45], [1.4, 0.58, 2.0], 0.14, MAT.TITANIUM, 0, 0.85);
 
-    // Command Bridge Tower + Glowing Crimson Viewport
     body.addChamferBox([0, 1.18, 0.65], [0.88, 0.52, 0.95], 0.10, MAT.GUNMETAL, 0, 0.82);
     body.addBox([0, 1.24, 0.16], [0.74, 0.11, 0.06], MAT.CRIMSON, 1.0, 0.5);
 
-    // Exposed Central Reactor Core Sphere + Armored Rib Cage
     body.addSphere([0, 0.05, -1.65], 0.62, 12, 16, MAT.CRIMSON, 0.95, 0.9);
     body.addTorus([0, 0.05, -1.65], 0.76, 0.08, 18, 8, MAT.DARK_CARBON, 0, 0.75);
 
-    // Massive Flanking Wing Sponsons + Twin Heavy Cannons
     for (const sx of [-1.75, 1.75]) {
       body.addChamferBox([sx, -0.08, 0.15], [1.25, 0.58, 2.1], 0.12, MAT.GUNMETAL, 0, 0.76);
       body.addCylinder([sx - Math.sign(sx) * 0.2, -0.14, -1.35], 0.11, 0.09, 1.2, 10, MAT.TITANIUM, 0, 0.9, [Math.PI * 0.5, 0, 0]);
@@ -1852,14 +1804,12 @@
       body.addBox([sx, 0.23, 0.0], [0.95, 0.06, 1.5], MAT.CRIMSON, 0.85, 0);
     }
 
-    // 4 Rear Capital Thruster Nacelles
     const thrusters = [[-0.85, 0.22], [0.85, 0.22], [-0.85, -0.25], [0.85, -0.25]];
     for (const [tx, ty] of thrusters) {
       body.addCylinder([tx, ty, 2.05], 0.28, 0.24, 0.75, 12, MAT.DARK_CARBON, 0, 0.7, [Math.PI * 0.5, 0, 0]);
       body.addCylinder([tx, ty, 2.48], 0.08, 0.22, 0.35, 10, MAT.CRIMSON, 1.0, 0, [Math.PI * 0.5, 0, 0]);
     }
 
-    // Outer Counter-Rotating Armored Emitter Ring
     ringOuter.addTorus([0, 0, 0], 2.95, 0.09, 28, 8, MAT.TITANIUM, 0, 0.85);
     for (let i = 0; i < 4; i++) {
       const a = (i / 4) * Math.PI * 2;
@@ -1868,7 +1818,6 @@
       ringOuter.addSphere([ex, ey, -0.25], 0.16, 8, 10, MAT.CRIMSON, 1.0, 0);
     }
 
-    // Inner Energy Gyro Ring
     ringInner.addTorus([0, 0, 0], 2.15, 0.055, 24, 6, MAT.CYAN, 0.95, 0.4);
 
     return {
@@ -1879,32 +1828,26 @@
   }
 
   function buildArenaProps() {
-    // Player Combat Pad under feet
     const pad = new MeshBuilder();
     pad.addCylinder([0, 0.04, 0], 1.75, 1.55, 0.08, 8, MAT.ARMOR_SLATE, 0, 0.65);
     pad.addCylinder([0, 0.09, 0], 1.35, 1.30, 0.03, 8, MAT.DARK_CARBON, 0, 0.4);
     pad.addTorus([0, 0.10, 0], 1.42, 0.025, 16, 6, MAT.CYAN, 0.9, 0.2, [Math.PI * 0.5, 0, 0]);
 
-    // Detailed Perimeter Gantry Tower
     const tower = new MeshBuilder();
     tower.addChamferBox([0, 0.45, 0], [1.9, 0.9, 1.9], 0.18, MAT.DARK_CARBON, 0, 0.55);
-    // 4 Angled Structural Legs
     for (const [lx, lz] of [[-0.55,-0.55], [0.55,-0.55], [-0.55,0.55], [0.55,0.55]]) {
       tower.addBox([lx, 6.0, lz], [0.22, 11.2, 0.22], MAT.GUNMETAL, 0, 0.7);
     }
-    // Cross Braces
     for (const y of [2.5, 5.5, 8.5, 11.2]) {
       tower.addBox([0, y, -0.55], [1.25, 0.16, 0.16], MAT.ARMOR_SLATE, 0, 0.6);
       tower.addBox([0, y, 0.55], [1.25, 0.16, 0.16], MAT.ARMOR_SLATE, 0, 0.6);
       tower.addBox([-0.55, y, 0], [0.16, 0.16, 1.25], MAT.ARMOR_SLATE, 0, 0.6);
       tower.addBox([0.55, y, 0], [0.16, 0.16, 1.25], MAT.ARMOR_SLATE, 0, 0.6);
     }
-    // Glowing Inner Vertical Conduit + Top Aviation Beacon
     tower.addCylinder([0, 6.0, 0], 0.12, 0.12, 10.6, 8, MAT.CYAN, 0.92, 0.2);
     tower.addChamferBox([0, 11.75, 0], [1.45, 0.45, 1.45], 0.10, MAT.TITANIUM, 0, 0.85);
     tower.addSphere([0, 12.22, 0], 0.18, 8, 10, MAT.CRIMSON, 1.0, 0.5);
 
-    // Grid Floor Lines
     const gridVerts = [];
     const size = 44, step = 2;
     for (let i = -size; i <= size; i += step) {
@@ -1918,7 +1861,6 @@
     gl.bindBuffer(gl.ARRAY_BUFFER, gridBuf);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(gridVerts), gl.STATIC_DRAW);
 
-    // Starfield Dome
     const starMb = new MeshBuilder();
     for (let i = 0; i < 110; i++) {
       const th = Math.random() * Math.PI * 2;
@@ -1941,21 +1883,17 @@
   }
 
   function buildSharedPrimitives() {
-    // Plasma Bolt Projectile (Bright core + Outer crimson sheath)
     const bolt = new MeshBuilder();
     bolt.addSphere([0, 0, 0], 0.14, 8, 10, MAT.WHITE, 1.0, 0, [0.85, 0.85, 2.2]);
     bolt.addTorus([0, 0, 0.06], 0.21, 0.032, 12, 6, MAT.CRIMSON, 1.0, 0);
     bolt.addCylinder([0, 0, 0.25], 0.01, 0.14, 0.45, 8, MAT.CRIMSON, 0.95, 0, [Math.PI * 0.5, 0, 0]);
 
-    // Beam Cylinder (White base tinted per weapon)
     const beam = new MeshBuilder();
     beam.addCylinder([0, 0, 0], 0.5, 0.5, 1.0, 10, MAT.WHITE, 1.0, 0);
 
-    // Particle Shard
     const shard = new MeshBuilder();
     shard.addWedge([0, 0, 0], [1, 0.6, 1.6], MAT.WHITE, 1.0, 0.6, [0, 0, 0], 0.2);
 
-    // Reticle & Shockwave Ring
     const ring = new MeshBuilder();
     ring.addTorus([0, 0, 0], 0.92, 0.07, 24, 6, MAT.WHITE, 1.0, 0);
 
@@ -1978,7 +1916,6 @@
     fx: buildSharedPrimitives()
   };
 
-  // Fullscreen quad for AR camera background
   const quadBuf = gl.createBuffer();
   gl.bindBuffer(gl.ARRAY_BUFFER, quadBuf);
   gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([
@@ -2166,11 +2103,7 @@
     const pitchRad = gunOrient.pitch * DEG2RAD;
     const fwd = dirFromYawPitch(gunOrient.yaw, gunOrient.pitch);
     const right = [Math.cos(yawRad), 0, -Math.sin(yawRad)];
-    const up = [
-      fwd[1] * right[2] - fwd[2] * right[1],
-      fwd[2] * right[0] - fwd[0] * right[2],
-      fwd[0] * right[1] - fwd[1] * right[0]
-    ];
+    const up = crossRightFwd(right, fwd);
     return { yawRad, pitchRad, fwd, right, up };
   }
 
@@ -2307,8 +2240,16 @@
     playSfx("empty");
   }
 
-  function centerAim() {
-    if (cfg.headGyro && headState.available) {
+  function isHeadGyroActive() {
+    if (!headState.available) return false;
+    if (cfg.headGyroMode === "always") return true;
+    if (cfg.headGyroMode === "vr") return cfg.sbs;
+    return false;
+  }
+
+  function centerAim(rezeroHead = false) {
+    if (rezeroHead) headState.yawZero = null;
+    if (isHeadGyroActive()) {
       gunOrient.baseYaw = headState.yaw;
     } else {
       gunOrient.baseYaw = 0;
@@ -2406,7 +2347,7 @@
     if (t === 1 && bleState.prevT === 0) fireWeapon();
     if (r === 1 && bleState.prevR === 0) triggerReload();
     if (w === 1 && bleState.prevW === 0) switchWeapon();
-    if (c === 1 && bleState.prevC === 0) centerAim();
+    if (c === 1 && bleState.prevC === 0) centerAim(false);
 
     bleState.pktCount++;
     const now = performance.now();
@@ -2417,13 +2358,10 @@
     }
   }
 
-  // --- Phone Head Gyro (DeviceOrientation) ---
+  // --- Phone Head Gyro (Quaternion-Exact, Zero Upside-Down Flip) ---
   function onDeviceOrientation(e) {
     if (e.alpha === null || e.beta === null || e.gamma === null) return;
     headState.available = true;
-    headState.alpha = e.alpha;
-    headState.beta = e.beta;
-    headState.gamma = e.gamma;
 
     const orientAngle = (window.screen.orientation && typeof window.screen.orientation.angle === "number")
       ? window.screen.orientation.angle
@@ -2433,26 +2371,24 @@
     const qWorld = [-Math.SQRT1_2, 0, 0, Math.SQRT1_2];
     const halfScr = -orientAngle * 0.5 * DEG2RAD;
     const qScr = [0, 0, Math.sin(halfScr), Math.cos(halfScr)];
-
     const q = quatMul(quatMul(qWorld, qDev), qScr);
 
-    const qx = q[0], qy = q[1], qz = q[2], qw = q[3];
-    const fx = -2 * (qx * qz + qw * qy);
-    const fy = -2 * (qy * qz - qw * qx);
-    const fz = -(1 - 2 * (qx * qx + qy * qy));
-
-    const rawHeadYaw = Math.atan2(-fx, -fz) * RAD2DEG;
-    const rawHeadPitch = Math.asin(clamp(fy, -1, 1)) * RAD2DEG;
+    const rawFwd = quatRotateVec(q, [0, 0, -1]);
+    const rawHeadYaw = Math.atan2(-rawFwd[0], -rawFwd[2]) * RAD2DEG;
 
     if (headState.yawZero === null) {
       headState.yawZero = rawHeadYaw;
     }
-    headState.yaw = wrapDeg(rawHeadYaw - headState.yawZero);
-    headState.pitch = rawHeadPitch;
 
-    const ux = 2 * (qx * qy - qw * qz);
-    const uy = 1 - 2 * (qx * qx + qz * qz);
-    headState.roll = Math.atan2(-ux, uy) * RAD2DEG;
+    const halfZero = -headState.yawZero * 0.5 * DEG2RAD;
+    const qZero = [0, Math.sin(halfZero), 0, Math.cos(halfZero)];
+    const qCal = quatMul(qZero, q);
+
+    headState.fwd = quatRotateVec(qCal, [0, 0, -1]);
+    headState.right = quatRotateVec(qCal, [1, 0, 0]);
+    headState.up = quatRotateVec(qCal, [0, 1, 0]);
+    headState.yaw = Math.atan2(-headState.fwd[0], -headState.fwd[2]) * RAD2DEG;
+    headState.pitch = Math.asin(clamp(headState.fwd[1], -1, 1)) * RAD2DEG;
   }
 
   function enableDeviceOrientationListener() {
@@ -2513,6 +2449,8 @@
     document.body.classList.toggle("sbs-active", enable);
     btnSbs.classList.toggle("active", enable);
     menuPanel.classList.remove("open");
+    headState.yawZero = null;
+    gunOrient.baseYaw = 0;
 
     if (enable) {
       enableDeviceOrientationListener();
@@ -2526,6 +2464,7 @@
           await screen.orientation.lock("landscape");
         }
       } catch (_) {}
+      setTimeout(() => { headState.yawZero = null; }, 250);
     } else {
       try {
         if (document.fullscreenElement && document.exitFullscreen) {
@@ -2591,24 +2530,36 @@
   });
   bindTouchAction(document.getElementById("btnReload"), triggerReload);
   bindTouchAction(document.getElementById("btnWeapon"), switchWeapon);
-  bindTouchAction(document.getElementById("btnCenter"), () => {
-    headState.yawZero = null;
-    centerAim();
+  bindTouchAction(document.getElementById("btnCenter"), () => centerAim(true));
+
+  optHeadGyro.addEventListener("click", () => {
+    if (cfg.headGyroMode === "vr") {
+      cfg.headGyroMode = "always";
+      optHeadGyro.textContent = "ALWAYS ON";
+      optHeadGyro.classList.add("active");
+      headState.yawZero = null;
+      enableDeviceOrientationListener();
+    } else if (cfg.headGyroMode === "always") {
+      cfg.headGyroMode = "off";
+      optHeadGyro.textContent = "OFF";
+      optHeadGyro.classList.remove("active");
+    } else {
+      cfg.headGyroMode = "vr";
+      optHeadGyro.textContent = "VR ONLY";
+      optHeadGyro.classList.add("active");
+      headState.yawZero = null;
+      enableDeviceOrientationListener();
+    }
   });
 
-  function setupToggleBtn(btn, key, onChange) {
+  function setupToggleBtn(btn, key) {
     btn.addEventListener("click", () => {
       cfg[key] = !cfg[key];
       btn.textContent = cfg[key] ? "ON" : "OFF";
       btn.classList.toggle("active", cfg[key]);
-      if (onChange) onChange(cfg[key]);
     });
   }
 
-  setupToggleBtn(optHeadGyro, "headGyro", (v) => {
-    if (v) enableDeviceOrientationListener();
-  });
-  setupToggleBtn(optFollowGun, "followGun");
   setupToggleBtn(optInvYaw, "invertYaw");
   setupToggleBtn(optInvPitch, "invertPitch");
   setupToggleBtn(optAudio, "audio");
@@ -2671,8 +2622,7 @@
     } else if (e.code === "KeyQ") {
       switchWeapon();
     } else if (e.code === "KeyC") {
-      headState.yawZero = null;
-      centerAim();
+      centerAim(true);
     }
   });
 
@@ -2772,7 +2722,6 @@
     gl.viewport(vpX, vpY, vpW, vpH);
     gl.scissor(vpX, vpY, vpW, vpH);
 
-    // 1. Optional Rear Camera AR Quad
     if (cfg.ar && arVideo.readyState >= 2) {
       gl.disable(gl.DEPTH_TEST);
       gl.useProgram(bgProg);
@@ -2810,7 +2759,6 @@
     gl.enable(gl.DEPTH_TEST);
     gl.clear(gl.DEPTH_BUFFER_BIT);
 
-    // 2. Setup 3D Scene Shader
     gl.useProgram(sceneProg);
     bindSceneAttribs();
     gl.uniform3f(sceneLoc.uLightDir, 0.45, 0.85, 0.35);
@@ -2823,7 +2771,6 @@
     gl.uniform3fv(sceneLoc.uMuzzleCol, gunOrient.muzzleColor);
     gl.uniform1f(sceneLoc.uMuzzlePow, gunOrient.muzzleFlash * 2.2);
 
-    // 3. VR Environment (Combat Pad + Grid Floor + Gantry Towers + Stars) when AR is OFF
     if (!cfg.ar) {
       drawMesh(models.arena.stars, proj, view, mat4Identity());
       drawMesh(models.arena.grid, proj, view, mat4Identity(), MAT.WHITE, 0, 1.0, gl.LINES);
@@ -2837,12 +2784,10 @@
       }
     }
 
-    // 4. Enemies (Realistic Articulated Drones & Dreadnought Boss)
     for (const e of game.enemies) {
       const tint = e.hitFlash > 0 ? [2.2, 2.2, 2.2] : MAT.WHITE;
       const emBoost = e.hitFlash > 0 ? 0.7 : 0.0;
 
-      // Face player cleanly with realistic slight bank on strafe
       const faceYaw = Math.atan2(e.pos[0], e.pos[2]);
       const distXZ = Math.hypot(e.pos[0], e.pos[2]) || 1;
       const facePitch = Math.atan2(camState.pos[1] - e.pos[1], distXZ) * 0.45;
@@ -2867,7 +2812,6 @@
       }
     }
 
-    // 5. Enemy Plasma Bolts (Oriented along velocity vector)
     for (const p of game.projectiles) {
       const pYaw = Math.atan2(-p.vel[0], -p.vel[2]);
       const pDistXZ = Math.hypot(p.vel[0], p.vel[2]) || 1;
@@ -2875,7 +2819,6 @@
       drawMesh(models.fx.bolt, proj, view, mat4Compose(p.pos, pYaw, pPitch, nowSec * 8, [1, 1, 1]));
     }
 
-    // 6. Explosion Debris Shards & Expanding Shockwave Rings
     for (const pt of game.particles) {
       const s = pt.size * clamp(pt.life / pt.maxLife, 0.1, 1.0);
       drawMesh(models.fx.shard, proj, view, mat4Compose(pt.pos, pt.rot[0] + nowSec * 6, pt.rot[1] + nowSec * 5, pt.rot[2], [s, s, s]), pt.color, 0.85);
@@ -2891,7 +2834,6 @@
       gl.disable(gl.BLEND);
     }
 
-    // 7. Detailed Active 3D Weapon Model + Animated Slide/Rotors/Mag + Muzzle Flash + 3D Stereo Reticle
     const w = WEAPONS[game.weaponIdx];
     const { yawRad, pitchRad, fwd, right, up } = getGunBasis();
 
@@ -2919,7 +2861,6 @@
 
     drawMesh(wModel.body, proj, view, gunMat);
 
-    // Animated Magazine Drop/Snap
     const magPos = [
       gunPos[0] + up[0] * magDropY,
       gunPos[1] + up[1] * magDropY,
@@ -2927,7 +2868,6 @@
     ];
     drawMesh(wModel.mag, proj, view, mat4Compose(magPos, yawRad, gPitch, reloadRoll, [1, 1, 1]));
 
-    // Weapon-specific moving bolt / rotary barrel assembly
     if (game.weaponIdx === 1) {
       drawMesh(wModel.barrels, proj, view, mat4Compose(gunPos, yawRad, gPitch, reloadRoll + gunOrient.barrelSpin, [1, 1, 1]));
     } else {
@@ -2940,7 +2880,6 @@
       drawMesh(wModel.slide, proj, view, mat4Compose(slidePos, yawRad, gPitch, reloadRoll, [1, 1, 1]));
     }
 
-    // 3D Starburst Muzzle Flash
     if (gunOrient.muzzleFlash > 0.05) {
       const mfScale = 0.75 + gunOrient.muzzleFlash * 0.75;
       gl.enable(gl.BLEND);
@@ -2957,7 +2896,6 @@
       gl.disable(gl.BLEND);
     }
 
-    // Laser Sight & Stereo Reticle
     const reticlePos = [
       camState.pos[0] + fwd[0] * game.reticleDist,
       camState.pos[1] + fwd[1] * game.reticleDist,
@@ -2970,14 +2908,12 @@
     const rColor = game.reticleLocked ? MAT.CRIMSON : w.color;
     drawMesh(models.fx.ring, proj, view, mat4Compose(reticlePos, yawRad, pitchRad, nowSec * 1.8, [rScale, rScale, rScale]), rColor, 1.0);
 
-    // Active Shot Laser Beams
     for (const b of game.beams) {
       const k = clamp(b.life / b.maxLife, 0.1, 1.0);
       drawMesh(models.fx.beam, proj, view, mat4AlignBeam(b.p1, b.p2, b.radius * k), b.color, 1.0);
     }
   }
 
-  // --- Main Simulation & Render Loop ---
   let lastFrameMs = performance.now();
   let hudTick = 0;
 
@@ -3022,40 +2958,28 @@
       }
     }
 
-    if (cfg.headGyro && headState.available && !cfg.followGun) {
+    // Camera orientation: exact VR quaternion when Head Gyro active, otherwise smoothly follows gun
+    if (isHeadGyroActive()) {
       camState.yaw = headState.yaw;
       camState.pitch = headState.pitch;
-      camState.roll = cfg.sbs ? headState.roll : 0;
-    } else if (bleState.connected) {
-      const cK = clamp(dt * 10, 0, 1);
-      camState.yaw = wrapDeg(camState.yaw + angleDiffDeg(gunOrient.yaw, camState.yaw) * cK);
-      camState.pitch += (gunOrient.pitch - camState.pitch) * cK;
-      camState.roll = 0;
+      camState.forward = headState.fwd;
+      camState.right = headState.right;
+      camState.up = cfg.sbs ? headState.up : crossRightFwd(
+        [Math.cos(camState.yaw * DEG2RAD), 0, -Math.sin(camState.yaw * DEG2RAD)],
+        camState.forward
+      );
     } else {
-      camState.yaw = fallbackState.yaw;
-      camState.pitch = fallbackState.pitch;
-      camState.roll = 0;
-    }
+      const targetYaw = bleState.connected ? gunOrient.yaw : fallbackState.yaw;
+      const targetPitch = bleState.connected ? gunOrient.pitch : fallbackState.pitch;
+      const cK = bleState.connected ? clamp(dt * 12, 0, 1) : 1.0;
+      camState.yaw = wrapDeg(camState.yaw + angleDiffDeg(targetYaw, camState.yaw) * cK);
+      camState.pitch += (targetPitch - camState.pitch) * cK;
 
-    camState.forward = dirFromYawPitch(camState.yaw, camState.pitch);
-    const cy = Math.cos(camState.yaw * DEG2RAD), sy = Math.sin(camState.yaw * DEG2RAD);
-    const cr = Math.cos(camState.roll * DEG2RAD), sr = Math.sin(camState.roll * DEG2RAD);
-    const baseRight = [cy, 0, -sy];
-    const baseUp = [
-      camState.forward[1] * baseRight[2] - camState.forward[2] * baseRight[1],
-      camState.forward[2] * baseRight[0] - camState.forward[0] * baseRight[2],
-      camState.forward[0] * baseRight[1] - camState.forward[1] * baseRight[0]
-    ];
-    camState.right = [
-      baseRight[0] * cr + baseUp[0] * sr,
-      baseRight[1] * cr + baseUp[1] * sr,
-      baseRight[2] * cr + baseUp[2] * sr
-    ];
-    camState.up = [
-      baseUp[0] * cr - baseRight[0] * sr,
-      baseUp[1] * cr - baseRight[1] * sr,
-      baseUp[2] * cr - baseRight[2] * sr
-    ];
+      camState.forward = dirFromYawPitch(camState.yaw, camState.pitch);
+      const cy = Math.cos(camState.yaw * DEG2RAD), sy = Math.sin(camState.yaw * DEG2RAD);
+      camState.right = [cy, 0, -sy];
+      camState.up = crossRightFwd(camState.right, camState.forward);
+    }
 
     const aimDir = dirFromYawPitch(gunOrient.yaw, gunOrient.pitch);
     let rDist = 22.0;
