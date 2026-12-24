@@ -43,23 +43,16 @@
       font-family: var(--font-fa);
     }
 
-    #ar-video {
+    /* Hidden micro-video for camera optical-flow motion tracking when device lacks a gyro */
+    #motion-video {
       position: fixed;
-      inset: 0;
-      width: 100%;
-      height: 100%;
-      object-fit: cover;
-      z-index: 0;
-      display: none;
-      background: #000;
-    }
-
-    body.ar-active #ar-video {
-      display: block;
-    }
-
-    body.ar-active {
-      background: transparent;
+      top: 0;
+      left: 0;
+      width: 2px;
+      height: 2px;
+      opacity: 0.001;
+      pointer-events: none;
+      z-index: -1;
     }
 
     #canvas-wrap {
@@ -265,7 +258,7 @@
       justify-content: center;
       gap: 4px;
       padding: 6px 8px;
-      max-width: min(96vw, 780px);
+      max-width: min(96vw, 740px);
     }
 
     .dock-divider {
@@ -344,7 +337,7 @@
   </style>
 </head>
 <body>
-  <video id="ar-video" autoplay playsinline muted></video>
+  <video id="motion-video" autoplay playsinline muted></video>
   <div id="canvas-wrap"></div>
 
   <div id="vr-overlay" aria-hidden="true">
@@ -407,11 +400,6 @@
           <span data-i18n="vr">VR</span>
         </button>
 
-        <button id="btn-ar" class="hud-btn" type="button">
-          <svg viewBox="0 0 24 24"><path d="M4 8V6a2 2 0 0 1 2-2h2M16 4h2a2 2 0 0 1 2 2v2M20 16v2a2 2 0 0 1-2 2h-2M8 20H6a2 2 0 0 1-2-2v-2"/><polygon points="12 7 16.5 9.6 16.5 14.4 12 17 7.5 14.4 7.5 9.6"/></svg>
-          <span data-i18n="ar">AR</span>
-        </button>
-
         <button id="btn-audio" class="hud-btn icon-only" type="button" aria-label="Toggle Sound">
           <svg id="icon-audio-off" viewBox="0 0 24 24"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M22 9l-6 6M16 9l6 6"/></svg>
           <svg id="icon-audio-on" viewBox="0 0 24 24" style="display:none"><path d="M11 5L6 9H2v6h4l5 4V5z"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
@@ -457,12 +445,13 @@
         moodDawn: 'Mist',
         fly: 'Fly',
         gyro: 'Gyro',
+        gyroCam: 'Cam-Track',
         vr: 'VR',
-        ar: 'AR',
         exitVr: 'Exit VR',
         hint: 'Look all 360° around you · Drag to explore · Scroll or pinch to zoom',
-        gyroError: 'Motion sensor permission denied or unavailable',
-        arError: 'Rear camera permission denied or unavailable',
+        gyroActive: 'Gyroscope head tracking active',
+        camMotionActive: 'No gyro detected — Camera motion tracking active',
+        camMotionError: 'Motion sensor and camera unavailable',
         recentered: 'Horizon view centered'
       },
       fa: {
@@ -473,12 +462,13 @@
         moodDawn: 'مه‌آلود',
         fly: 'پرواز',
         gyro: 'ژیروسکوپ',
+        gyroCam: 'ردیاب دوربین',
         vr: 'واقعیت مجازی',
-        ar: 'واقعیت افزوده',
         exitVr: 'خروج از VR',
         hint: 'سر خود را به ۳۶۰ درجه بچرخانید · برای تماشا بکشید',
-        gyroError: 'حسگر حرکت در این دستگاه فعال نشد',
-        arError: 'دسترسی به دوربین ممکن نشد',
+        gyroActive: 'ردیابی ژیروسکوپ فعال شد',
+        camMotionActive: 'ژیروسکوپ یافت نشد — ردیابی حرکت با دوربین فعال شد',
+        camMotionError: 'حسگر حرکت و دوربین در دسترس نیستند',
         recentered: 'زاویه دید هم‌مرکز شد'
       }
     };
@@ -495,6 +485,7 @@
         const key = el.getAttribute('data-i18n');
         if (dict[key]) el.textContent = dict[key];
       });
+      refreshGyroButtonLabel();
     }
 
     const toastEl = document.getElementById('toast-pill');
@@ -505,7 +496,7 @@
       toastEl.textContent = I18N[currentLang][key] || key;
       toastEl.classList.add('visible');
       clearTimeout(toastTimer);
-      toastTimer = setTimeout(() => toastEl.classList.remove('visible'), 3000);
+      toastTimer = setTimeout(() => toastEl.classList.remove('visible'), 3400);
     }
 
     function showInitialHint() {
@@ -596,13 +587,11 @@
       const n4 = createNoise2D(444);
       const S = 512;
 
-      // 1. Gold-Veined Ivory Travertine Marble
       const travVein = new Float32Array(S * S);
       const travSeam = new Float32Array(S * S);
       for (let y = 0; y < S; y++) {
         for (let x = 0; x < S; x++) {
-          const i = y * S + x;
-          const u = x / S, v = y / S;
+          const i = y * S + x, u = x / S, v = y / S;
           const warp = fbm2D(n1, u * 5.5, v * 5.5, 4) * 0.28;
           const wave = Math.sin((v * 12.0 + warp * 9.0) * Math.PI) * 0.5 + 0.5;
           const micro = fbm2D(n2, u * 28, v * 12, 3);
@@ -639,7 +628,6 @@
         })
       };
 
-      // 2. Astral Engraved Brushed Bronze with Verdigris Patina
       const brBrush = new Float32Array(S * S);
       const brOx = new Float32Array(S * S);
       for (let y = 0; y < S; y++) {
@@ -673,7 +661,6 @@
         })
       };
 
-      // 3. Stratified Basalt & Mossy Cliff Rock
       const basBuf = new Float32Array(S * S);
       const mossBuf = new Float32Array(S * S);
       for (let y = 0; y < S; y++) {
@@ -709,7 +696,6 @@
         })
       };
 
-      // 4. Dark Ancient Olive Bark
       const barkBuf = new Float32Array(S * S);
       for (let y = 0; y < S; y++) {
         for (let x = 0; x < S; x++) {
@@ -739,7 +725,6 @@
         })
       };
 
-      // 5. Botanical Leaf Sprig Alpha Texture
       const leafSprigMap = makeCanvasTex(512, 1, 1, true, (ctx, size) => {
         ctx.clearRect(0, 0, size, size);
         ctx.strokeStyle = '#3c342a';
@@ -782,7 +767,6 @@
         });
       });
 
-      // 6. Embroidered Damask Silk Banners & Sky-Ship Sails
       const makeDamask = (c1, c2, c3, borderCol) => makeCanvasTex(512, 1, 1, true, (ctx, size) => {
         const bg = ctx.createLinearGradient(0, 0, 0, size);
         bg.addColorStop(0, c1); bg.addColorStop(0.5, c2); bg.addColorStop(1, c3);
@@ -927,13 +911,11 @@
             float disc = smoothstep(0.9985, 0.9995, dot(dir, sunDir)) * 4.2;
             sky += uSunColor * (hazeGlow + corona + disc) * smoothstep(-0.08, 0.06, dir.y);
 
-            // Distant Mountain-Cloud Horizon Silhouette Ring (gives subtle 360° horizon depth)
             float az = atan(dir.z, dir.x);
             float horizonRim = (sin(az * 5.0) * 0.02 + cos(az * 13.0 + 1.2) * 0.012 + sin(az * 27.0) * 0.006);
             float distBank = smoothstep(0.065 + horizonRim, -0.02, dir.y) * smoothstep(-0.18, 0.01, dir.y);
             sky = mix(sky, mix(uCloudShadowColor, uHorizonColor, 0.48), distBank * 0.55);
 
-            // High Cirrus Clouds
             if (dir.y > 0.01) {
               vec2 cuv = dir.xz / (dir.y + 0.18) * 1.35;
               vec2 drift = vec2(uTime * 0.012, uTime * 0.005);
@@ -945,7 +927,6 @@
               sky = mix(sky, cloudCol, density * smoothstep(0.01, 0.22, dir.y) * 0.75);
             }
 
-            // Starfield + Cosmic Nebula + Aurora Veil at Starlight mood
             if (uStarIntensity > 0.01 && dir.y > 0.01) {
               float milky = exp(-pow((dir.y * 0.7 + dir.x * 0.45 - 0.32) * 3.8, 2.0));
               float neb = fbm(dir.xz * 4.5 + dir.y * 2.0);
@@ -1054,7 +1035,6 @@
       });
     }
 
-    // Soft Volumetric Mid-Air Cloud Billow Puffs (InstancedMesh) drifting around outer archipelago
     function createCloudWispMaterial() {
       return new THREE.ShaderMaterial({
         transparent: true,
@@ -1107,7 +1087,6 @@
       });
     }
 
-    // Animated Cascading Cloud-Waterfall Shader
     function createWaterfallMaterial() {
       return new THREE.ShaderMaterial({
         transparent: true,
@@ -1158,7 +1137,6 @@
       });
     }
 
-    // Animated Undulating Sky-Manta Creature Shader (InstancedMesh)
     function createSkyMantaMaterial() {
       return new THREE.ShaderMaterial({
         side: THREE.DoubleSide,
@@ -1483,7 +1461,6 @@
       return geo;
     }
 
-    // Reusable sculpted floating rocky cliff base (Laputa style)
     function createFloatingCliffGeometry(radius, depth, seed = 1.0) {
       const prof = [
         new THREE.Vector2(0, 0.2),
@@ -1512,13 +1489,12 @@
       return geo;
     }
 
-    // Parabolic cascading waterfall ribbon mesh
     function createWaterfallRibbon(width, dropHeight, outwardArc) {
       const geo = new THREE.PlaneGeometry(width, dropHeight, 8, 20);
       const pos = geo.attributes.position;
       for (let i = 0; i < pos.count; i++) {
         const y = pos.getY(i);
-        const t = 1.0 - (y + dropHeight * 0.5) / dropHeight; // 0 at top, 1 at bottom
+        const t = 1.0 - (y + dropHeight * 0.5) / dropHeight;
         const z = Math.sin(t * Math.PI * 0.5) * outwardArc;
         pos.setZ(i, z);
       }
@@ -1533,7 +1509,6 @@
       const outerWorld = new THREE.Group();
       scene.add(outerWorld);
 
-      // Materials
       const matTravertine = new THREE.MeshStandardMaterial({
         map: pbr.travertine.map,
         bumpMap: pbr.travertine.bumpMap,
@@ -1613,15 +1588,11 @@
       const waterfallMat = createWaterfallMaterial();
       const dummy = new THREE.Object3D();
 
-      // -----------------------------------------------------------------------
-      // A. Floating Sky-Island Plaza, Inverted Underside & Water Rills
-      // -----------------------------------------------------------------------
+      // A. Floating Sky-Island Plaza & Inverted Underside
       const islandBase = new THREE.Mesh(createFloatingCliffGeometry(14.5, 19.5, 1.7), matBasalt);
-      islandBase.castShadow = true;
-      islandBase.receiveShadow = true;
+      islandBase.castShadow = true; islandBase.receiveShadow = true;
       heroSanctuary.add(islandBase);
 
-      // Glowing underside crystal shards protruding from the floating island roots
       [
         [4.5, -6.5, 3.8, 0.5, 2.2, 0.4],
         [-5.2, -5.8, -3.2, -0.4, 2.6, -0.3],
@@ -1635,7 +1606,6 @@
         heroSanctuary.add(crystal);
       });
 
-      // Upper Travertine Plaza Deck Ring
       const plazaShape = new THREE.Shape();
       plazaShape.absarc(0, 0, 13.75, 0, Math.PI * 2, false);
       const plazaHole = new THREE.Path();
@@ -1663,7 +1633,6 @@
         heroSanctuary.add(ring);
       });
 
-      // Mirror Pool & 4 Chahar-Bagh Water Rills
       const poolWaterMat = createWaterMaterial({ poolRadius: 5.18, isRill: false });
       const poolWater = new THREE.Mesh(new THREE.CircleGeometry(5.18, 64), poolWaterMat);
       poolWater.rotation.x = -Math.PI / 2;
@@ -1679,19 +1648,15 @@
         heroSanctuary.add(rill);
       });
 
-      // -----------------------------------------------------------------------
-      // B. Central Lotus Fountain, Water Spouts & Multi-Axis Celestial Orrery
-      // -----------------------------------------------------------------------
-      const fountainProfile = [
+      // B. Central Lotus Fountain, Water Spouts & Celestial Orrery
+      const fountainBase = new THREE.Mesh(new THREE.LatheGeometry([
         new THREE.Vector2(0, -0.35), new THREE.Vector2(2.15, -0.35), new THREE.Vector2(1.88, 0.22),
         new THREE.Vector2(1.25, 0.35), new THREE.Vector2(1.44, 0.62), new THREE.Vector2(0.85, 0.85),
         new THREE.Vector2(0.95, 1.15), new THREE.Vector2(0.45, 1.38), new THREE.Vector2(0.0, 1.42)
-      ];
-      const fountainBase = new THREE.Mesh(new THREE.LatheGeometry(fountainProfile, 32), matBasalt);
+      ], 32), matBasalt);
       fountainBase.castShadow = true; fountainBase.receiveShadow = true;
       heroSanctuary.add(fountainBase);
 
-      // 4 Curved Water Falls pouring off the Lotus Fountain into the Mirror Pool
       const miniFallGeo = createWaterfallRibbon(0.32, 0.82, 0.28);
       for (let k = 0; k < 4; k++) {
         const a = (k / 4) * Math.PI * 2 + Math.PI * 0.25;
@@ -1755,7 +1720,6 @@
         rMesh.castShadow = true;
         rMesh.rotation.set(idx * 0.55, idx * 0.9, idx * 0.3);
 
-        // Multi-part sculpted planetoid with brass equator band + double tilted rings
         if (idx < 2) {
           const planetGrp = new THREE.Group();
           planetGrp.position.set(radius, 0, 0);
@@ -1785,9 +1749,7 @@
       orreryLight.position.set(0, 3.7, 0);
       heroSanctuary.add(orreryLight);
 
-      // -----------------------------------------------------------------------
-      // C. 16 Fluted Columns, Layered Ogee Archivolts, Rosettes & Soaring Ribbed Vault
-      // -----------------------------------------------------------------------
+      // C. 16 Fluted Columns, Layered Ogee Archivolts & Vault
       const NUM_COLS = 16;
       const COL_RADIUS = 12.2;
       const colShaftGeo = createFlutedColumnGeometry(0.42, 6.2);
@@ -1823,7 +1785,6 @@
       ]);
       const vaultBronzeGeo = new THREE.TubeGeometry(vaultSpline, 26, 0.065, 8, false);
 
-      // Pointed Ogee Archway Bay + Inner Recessed Bronze Archivolt Molding
       const baySpan = 2 * COL_RADIUS * Math.sin(Math.PI / NUM_COLS);
       const halfSpan = baySpan * 0.5;
       const archBayShape = new THREE.Shape();
@@ -1843,7 +1804,6 @@
       });
       archBayGeo.translate(0, 0, -0.20);
 
-      // Swept inner bronze arch trim curve inside every bay
       const innerArchTrimCurve = new THREE.CatmullRomCurve3([
         new THREE.Vector3(-(halfSpan - 0.55), 0.45, 0),
         new THREE.Vector3(-(halfSpan - 0.65), 1.65, 0),
@@ -1853,14 +1813,12 @@
       ]);
       const innerArchTrimGeo = new THREE.TubeGeometry(innerArchTrimCurve, 22, 0.055, 8, false);
 
-      // Carved Stone Parapet Cornice Ring around the Upper Vault Springing
       const corniceRing = new THREE.Mesh(new THREE.TorusGeometry(12.2, 0.24, 10, 64), matTravertine);
       corniceRing.rotation.x = Math.PI / 2;
       corniceRing.position.y = 8.2;
       corniceRing.castShadow = true;
       heroSanctuary.add(corniceRing);
 
-      // Star-Lattice Perforated Balustrade Screen
       const screenShape = new THREE.Shape();
       screenShape.moveTo(-halfSpan + 0.45, 0);
       screenShape.lineTo(halfSpan - 0.45, 0);
@@ -1949,7 +1907,6 @@
         bayGroup.add(archBay, innerTrim);
         heroSanctuary.add(bayGroup);
 
-        // Bronze Rosette Medallions above every column capital
         dummy.position.set(Math.cos(ang) * 11.78, 8.2, Math.sin(ang) * 11.78);
         dummy.rotation.set(0, -ang + Math.PI / 2, 0);
         dummy.scale.setScalar(1);
@@ -1975,7 +1932,6 @@
           lanternGroup.add(lStand);
         }
 
-        // Swaying Hanging Vault Chandeliers
         if (i % 4 === 1) {
           const pivot = new THREE.Group();
           pivot.position.set(Math.cos(ang) * 7.8, 12.8, Math.sin(ang) * 7.8);
@@ -1991,7 +1947,6 @@
         }
       }
 
-      // Instanced Bronze Rosette Medallions
       const rosetteGeo = new THREE.CylinderGeometry(0.26, 0.26, 0.12, 8);
       rosetteGeo.rotateX(Math.PI / 2);
       const rosetteInst = new THREE.InstancedMesh(rosetteGeo, matBronze, rosetteMatrices.length);
@@ -1999,9 +1954,7 @@
       rosetteInst.instanceMatrix.needsUpdate = true;
       heroSanctuary.add(rosetteInst);
 
-      // -----------------------------------------------------------------------
-      // D. South Sky-Bridge (+Z) & Multi-Part Monumental Iwan Gateway Portal
-      // -----------------------------------------------------------------------
+      // D. South Sky-Bridge (+Z) & Monumental Iwan Gateway Portal
       const bridgeShape = new THREE.Shape();
       bridgeShape.moveTo(-2.45, 0); bridgeShape.lineTo(2.45, 0);
       bridgeShape.lineTo(2.2, 16.8); bridgeShape.lineTo(-2.2, 16.8); bridgeShape.closePath();
@@ -2025,7 +1978,6 @@
         heroSanctuary.add(m);
       });
 
-      // Multi-part Monumental South Iwan Gateway at z = 27.4
       const gateGroup = new THREE.Group();
       gateGroup.position.set(0, 0.38, 27.4);
       heroSanctuary.add(gateGroup);
@@ -2048,7 +2000,6 @@
       gateBody.castShadow = true; gateBody.receiveShadow = true;
       gateGroup.add(gateBody);
 
-      // Stepped Tower Buttresses & Glowing Arch Niches flanking South Gateway
       [-3.5, 3.5].forEach((tx) => {
         const pier = new THREE.Mesh(createFlutedColumnGeometry(0.45, 9.2), matBasalt);
         pier.position.set(tx, 4.6, 0.78);
@@ -2060,21 +2011,18 @@
         gateGroup.add(nicheLight);
       });
 
-      // Crown Finial Sunburst on top of South Gateway
       const finialRing = new THREE.Mesh(new THREE.TorusGeometry(0.95, 0.075, 10, 32), matBronze);
       finialRing.position.set(0, 12.1, 0);
       const finialCore = new THREE.Mesh(new THREE.OctahedronGeometry(0.36, 0), matCrystalCore);
       finialCore.position.set(0, 12.1, 0);
       gateGroup.add(finialRing, finialCore);
 
-      // Hanging Gateway Arch Chandelier
       const gChain = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.02, 2.2, 6), matBronze);
       gChain.position.set(0, 7.6, 0);
       const gGlow = new THREE.Mesh(lanternGlassGeo, matLanternGlow);
       gGlow.position.set(0, 6.3, 0); gGlow.scale.setScalar(1.35);
       gateGroup.add(gChain, gGlow);
 
-      // Twin Eternal Flame Braziers flanking the South Gateway
       const flameMat = createFlameMaterial();
       const flameGeo = new THREE.PlaneGeometry(0.68, 1.4, 4, 12);
       flameGeo.translate(0, 0.7, 0);
@@ -2098,9 +2046,7 @@
       gateFlameLight.position.set(0, 2.5, 25.5);
       heroSanctuary.add(gateFlameLight);
 
-      // -----------------------------------------------------------------------
-      // E. East & West Cantilevered Sky-Balconies (Telescope & Wind-Harp!)
-      // -----------------------------------------------------------------------
+      // E. East & West Cantilevered Sky-Balconies
       const balcShape = new THREE.Shape();
       balcShape.moveTo(0, -2.5);
       balcShape.lineTo(5.6, -2.2);
@@ -2112,7 +2058,6 @@
       });
       balcGeo.rotateX(Math.PI / 2);
 
-      // East Balcony (+X) with Brass Celestial Telescope aiming at East Pagoda Island
       const eastBalc = new THREE.Mesh(balcGeo, matTravertine);
       eastBalc.position.set(12.6, 0.40, 0);
       eastBalc.castShadow = true; eastBalc.receiveShadow = true;
@@ -2128,7 +2073,6 @@
       teleTube.castShadow = true;
       heroSanctuary.add(teleStand, teleTube);
 
-      // West Balcony (-X) with Singing Bronze Wind-Harp Arch
       const westBalc = new THREE.Mesh(balcGeo, matTravertine);
       westBalc.rotation.y = Math.PI;
       westBalc.position.set(-12.6, 0.40, 0);
@@ -2154,7 +2098,6 @@
         chimeRefs.push({ mesh: chime, phase: c * 0.65 });
       }
 
-      // Balustrade Posts across South Sky-Bridge & East/West Balconies (InstancedMesh)
       const bPostGeo = new THREE.LatheGeometry([
         new THREE.Vector2(0, 0), new THREE.Vector2(0.09, 0), new THREE.Vector2(0.06, 0.2),
         new THREE.Vector2(0.05, 0.85), new THREE.Vector2(0.09, 0.96), new THREE.Vector2(0, 1.02)
@@ -2178,9 +2121,7 @@
       bPostInst.instanceMatrix.needsUpdate = true;
       heroSanctuary.add(bPostInst);
 
-      // -----------------------------------------------------------------------
-      // F. North Astronomical Exedra Altar & Curved Colonnade (-Z)
-      // -----------------------------------------------------------------------
+      // F. North Astronomical Exedra Altar (-Z)
       const daisShape = new THREE.Shape();
       daisShape.absarc(0, 0, 4.4, 0, Math.PI * 2, false);
       const daisGeo = new THREE.ExtrudeGeometry(daisShape, {
@@ -2206,7 +2147,6 @@
         heroSanctuary.add(step);
       }
 
-      // Exedra Arch Colonnade Backdrop behind North Altar
       [-2.2, 0, 2.2].forEach((nx, nIdx) => {
         const zBack = -18.2 + Math.abs(nx) * 0.35;
         const nCol = new THREE.Mesh(createFlutedColumnGeometry(0.24, 3.8), matTravertine);
@@ -2230,9 +2170,7 @@
       gnomon.castShadow = true;
       heroSanctuary.add(gnomon);
 
-      // -----------------------------------------------------------------------
-      // G. Embroidered Silk Banners & Real Multi-Branch Olive Trees
-      // -----------------------------------------------------------------------
+      // G. Embroidered Silk Banners & Multi-Branch Olive Trees
       const matSilkCrimson = new THREE.MeshStandardMaterial({
         map: pbr.silkBannerCrimson, roughness: 0.72, metalness: 0.08, side: THREE.DoubleSide
       });
@@ -2350,13 +2288,10 @@
       leafInst.instanceMatrix.needsUpdate = true;
       heroSanctuary.add(leafInst);
 
-      // -----------------------------------------------------------------------
-      // H. 360° LIVING HORIZON WORLD (Every Direction Has Rich, Animated Life!)
-      // -----------------------------------------------------------------------
+      // H. 360° LIVING HORIZON ARCHIPELAGO
       const skyDome = new THREE.Mesh(new THREE.SphereGeometry(480, 48, 32), createSkyMaterial());
       outerWorld.add(skyDome);
 
-      // 3 Volumetric Cloud-Sea Layers Below
       const cloudSeaGeo = new THREE.PlaneGeometry(920, 920, 96, 96);
       cloudSeaGeo.rotateX(-Math.PI / 2);
       [
@@ -2369,7 +2304,6 @@
         outerWorld.add(layer);
       });
 
-      // 45 Mid-Air Drifting Volumetric Cloud Billows around the Archipelago
       const cloudWispGeo = new THREE.PlaneGeometry(24, 13);
       const cloudWispMat = createCloudWispMaterial();
       const WISP_COUNT = 44;
@@ -2379,23 +2313,18 @@
         const a = (i / WISP_COUNT) * Math.PI * 2 + (i % 3) * 0.14;
         const r = 36 + (i % 5) * 24;
         wispData.push({
-          angle: a,
-          radius: r,
-          y: -4 + (i % 7) * 4.5,
-          speed: 0.008 + (i % 4) * 0.003,
-          scale: 0.75 + (i % 5) * 0.32
+          angle: a, radius: r, y: -4 + (i % 7) * 4.5,
+          speed: 0.008 + (i % 4) * 0.003, scale: 0.75 + (i % 5) * 0.32
         });
       }
       outerWorld.add(cloudWispInst);
 
-      // --- LANDMARK 1 (EAST +X): Floating Temple Pagoda Island + Double Cloud-Waterfalls ---
+      // EAST LANDMARK: Pagoda Sanctuary & Twin Waterfalls
       const eastIsland = new THREE.Group();
       eastIsland.position.set(48, 2.5, -6);
       eastIsland.add(new THREE.Mesh(createFloatingCliffGeometry(10.5, 22, 3.2), matBasalt));
-      // 3-Tiered Cylindrical & Octagonal Bronze-Roofed Pagoda Sanctuary
       for (let tier = 0; tier < 3; tier++) {
-        const ty = tier * 3.4;
-        const rad = 4.2 - tier * 1.05;
+        const ty = tier * 3.4, rad = 4.2 - tier * 1.05;
         const body = new THREE.Mesh(new THREE.CylinderGeometry(rad * 0.72, rad * 0.78, 2.4, 8), matTravertine);
         body.position.y = ty + 1.4;
         const roof = new THREE.Mesh(new THREE.LatheGeometry([
@@ -2404,14 +2333,12 @@
         ], 8), matBronze);
         roof.position.y = ty + 2.55;
         const glowRing = new THREE.Mesh(new THREE.TorusGeometry(rad * 0.74, 0.08, 8, 24), matLanternGlow);
-        glowRing.rotation.x = Math.PI / 2;
-        glowRing.position.y = ty + 2.45;
+        glowRing.rotation.x = Math.PI / 2; glowRing.position.y = ty + 2.45;
         eastIsland.add(body, roof, glowRing);
       }
       const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.22, 4.2, 12), matBronze);
       spire.position.y = 12.6;
       eastIsland.add(spire);
-      // Cascading twin cloud-waterfalls pouring off East Island cliffs
       const wfEast1 = new THREE.Mesh(createWaterfallRibbon(2.4, 18, 2.4), waterfallMat);
       wfEast1.position.set(-8.6, -8.5, 3.2); wfEast1.rotation.y = -Math.PI * 0.38;
       const wfEast2 = new THREE.Mesh(createWaterfallRibbon(1.8, 16, 2.0), waterfallMat);
@@ -2419,22 +2346,17 @@
       eastIsland.add(wfEast1, wfEast2);
       outerWorld.add(eastIsland);
 
-      // --- LANDMARK 2 (WEST -X): Colossal Wind-Astrolabe Mill & Broken Aqueduct Viaduct ---
+      // WEST LANDMARK: Rotating Wind-Astrolabe Mill & Broken Aqueduct
       const westIsland = new THREE.Group();
       westIsland.position.set(-54, 4.0, 4);
       westIsland.add(new THREE.Mesh(createFloatingCliffGeometry(11.5, 25, 5.1), matBasalt));
-
-      // Ruined Aqueduct Arches curving across the West cliff
       for (let a = -1; a <= 1; a++) {
         const aqArch = new THREE.Mesh(archBayGeo, matTravertine);
-        aqArch.position.set(1.5, 2.2, a * 4.7);
-        aqArch.rotation.y = Math.PI * 0.5;
+        aqArch.position.set(1.5, 2.2, a * 4.7); aqArch.rotation.y = Math.PI * 0.5;
         const aqCol = new THREE.Mesh(createFlutedColumnGeometry(0.45, 5.2), matBasalt);
         aqCol.position.set(1.5, 2.6, a * 4.7 - 2.35);
         westIsland.add(aqArch, aqCol);
       }
-
-      // Giant Rotating Wind-Astrolabe Wheel on West Island
       const windWheel = new THREE.Group();
       windWheel.position.set(3.2, 8.2, 0);
       windWheel.add(
@@ -2452,46 +2374,39 @@
         spoke.rotation.x = ang;
         const vane = new THREE.Mesh(sailGeo, sailMat);
         vane.position.set(0, Math.cos(ang) * 3.4, Math.sin(ang) * 3.4);
-        vane.rotation.x = ang;
-        vane.rotation.y = 0.42;
+        vane.rotation.x = ang; vane.rotation.y = 0.42;
         windWheel.add(spoke, vane);
       }
       westIsland.add(windWheel);
       outerWorld.add(westIsland);
 
-      // --- LANDMARK 3 (NORTH -Z): Twin Split Crystal Titan Mountain + Giant Halo & Waterfall ---
+      // NORTH LANDMARK: Split Crystal Titan Mountain + Giant Halo & Waterfall
       const northMountain = new THREE.Group();
       northMountain.position.set(0, 6.0, -96);
       [-8.5, 8.5].forEach((mx, idx) => {
         const peak = new THREE.Mesh(createFloatingCliffGeometry(12.5, 36, 7.3 + idx * 2.1), matBasalt);
         peak.position.set(mx, 0, 0);
         const spirePeak = new THREE.Mesh(new THREE.ConeGeometry(8.2, 24, 7), matBasalt);
-        spirePeak.position.set(mx, 12, 0);
-        spirePeak.rotation.y = idx * 0.8;
+        spirePeak.position.set(mx, 12, 0); spirePeak.rotation.y = idx * 0.8;
         northMountain.add(peak, spirePeak);
 
-        // Glowing blue crystal fissures piercing the split mountain
         const cShard = new THREE.Mesh(new THREE.OctahedronGeometry(2.6, 0), matCrystalBlue);
         cShard.position.set(mx * 0.45, 7.5 + idx * 2.5, 2.5);
         cShard.scale.set(0.6, 3.2, 0.6);
         cShard.rotation.z = idx === 0 ? -0.25 : 0.25;
         northMountain.add(cShard);
       });
-      // Giant Halo Ring framing the gap between the twin peaks
       const northHalo = new THREE.Mesh(new THREE.TorusGeometry(18.5, 0.85, 12, 64), matBronze);
-      northHalo.position.set(0, 14.5, 0);
-      northHalo.rotation.x = 0.25;
+      northHalo.position.set(0, 14.5, 0); northHalo.rotation.x = 0.25;
       const northInnerHalo = new THREE.Mesh(new THREE.TorusGeometry(14.5, 0.35, 10, 64), matCrystalBlue);
-      northInnerHalo.position.set(0, 14.5, 0);
-      northInnerHalo.rotation.x = -0.2;
+      northInnerHalo.position.set(0, 14.5, 0); northInnerHalo.rotation.x = -0.2;
       northMountain.add(northHalo, northInnerHalo);
-
       const northFall = new THREE.Mesh(createWaterfallRibbon(4.2, 34, 4.5), waterfallMat);
       northFall.position.set(0, -12.0, 5.5);
       northMountain.add(northFall);
       outerWorld.add(northMountain);
 
-      // --- LANDMARK 4 (SOUTH +Z): Horizon Beacon Citadel & Stepping-Stone Floating Isles ---
+      // SOUTH LANDMARK: Horizon Beacon Citadel
       const southCitadel = new THREE.Group();
       southCitadel.position.set(0, 3.0, 92);
       southCitadel.add(new THREE.Mesh(createFloatingCliffGeometry(13, 28, 9.2), matBasalt));
@@ -2503,12 +2418,11 @@
       beaconRing.position.y = 21.0;
       southCitadel.add(beaconTower, beaconOrb, beaconRing);
       const southFall = new THREE.Mesh(createWaterfallRibbon(3.2, 26, 3.0), waterfallMat);
-      southFall.position.set(0, -12.0, -9.5);
-      southFall.rotation.y = Math.PI;
+      southFall.position.set(0, -12.0, -9.5); southFall.rotation.y = Math.PI;
       southCitadel.add(southFall);
       outerWorld.add(southCitadel);
 
-      // --- 38 Orbiting Floating Rock Shards & Ancient Shrine Ruin Isles ---
+      // 38 Orbiting Floating Rock Shards
       const shardGeo = createFloatingCliffGeometry(2.6, 6.5, 2.3);
       const SHARD_COUNT = 38;
       const shardInst = new THREE.InstancedMesh(shardGeo, matBasalt, SHARD_COUNT);
@@ -2517,18 +2431,14 @@
         const a = (i / SHARD_COUNT) * Math.PI * 2 + (i % 3) * 0.1;
         const r = 32 + (i % 6) * 14;
         shardData.push({
-          angle: a,
-          radius: r,
-          baseY: -6 + (i % 7) * 3.8,
-          bobAmp: 0.45 + (i % 4) * 0.2,
-          bobFreq: 0.4 + (i % 5) * 0.12,
-          scale: 0.55 + (i % 5) * 0.35,
-          rotY: i * 1.1
+          angle: a, radius: r, baseY: -6 + (i % 7) * 3.8,
+          bobAmp: 0.45 + (i % 4) * 0.2, bobFreq: 0.4 + (i % 5) * 0.12,
+          scale: 0.55 + (i % 5) * 0.35, rotY: i * 1.1
         });
       }
       outerWorld.add(shardInst);
 
-      // --- 3 Animated Solar-Sail Celestial Sky-Galleons Sailing Around Horizon ---
+      // 3 Sailing Solar-Sail Sky-Galleons
       const skyShips = [];
       const hullShape = new THREE.Shape();
       hullShape.moveTo(0, 4.2);
@@ -2540,13 +2450,11 @@
       });
       hullGeo.rotateX(Math.PI / 2);
 
-      // Curved lateen sail geometry
       const shipSailGeo = new THREE.PlaneGeometry(3.8, 5.4, 10, 10);
       const sPos = shipSailGeo.attributes.position;
       for (let i = 0; i < sPos.count; i++) {
         const x = sPos.getX(i), y = sPos.getY(i);
-        const belly = Math.cos((x / 1.9) * Math.PI * 0.5) * Math.cos((y / 2.7) * Math.PI * 0.5) * 0.85;
-        sPos.setZ(i, belly);
+        sPos.setZ(i, Math.cos((x / 1.9) * Math.PI * 0.5) * Math.cos((y / 2.7) * Math.PI * 0.5) * 0.85);
       }
       shipSailGeo.computeVertexNormals();
       const shipSailMat = new THREE.MeshStandardMaterial({
@@ -2571,8 +2479,7 @@
         const mast2 = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.1, 5.2, 8), matBronze);
         mast2.position.set(0, 2.6, -2.1);
         const sail2 = new THREE.Mesh(shipSailGeo, shipSailMat);
-        sail2.scale.setScalar(0.68);
-        sail2.position.set(0, 3.1, -1.95);
+        sail2.scale.setScalar(0.68); sail2.position.set(0, 3.1, -1.95);
 
         const levRingShip = new THREE.Mesh(new THREE.TorusGeometry(1.9, 0.09, 8, 32), matFloatingVein);
         levRingShip.rotation.x = Math.PI / 2; levRingShip.position.y = -1.35;
@@ -2586,20 +2493,15 @@
         skyShips.push({ group: ship, ...cfg });
       });
 
-      // --- 16 Animated Undulating Giant Sky-Mantas (InstancedMesh) ---
+      // 16 Undulating Giant Sky-Mantas (InstancedMesh)
       const MANTA_COUNT = 16;
       const mantaGeo = new THREE.PlaneGeometry(3.4, 2.6, 16, 10);
       mantaGeo.rotateX(-Math.PI / 2);
       const mp = mantaGeo.attributes.position;
       for (let i = 0; i < mp.count; i++) {
-        const x = mp.getX(i), z = mp.getZ(i);
-        const ax = Math.abs(x);
-        // Sculpt swept manta wing silhouette & tapered tail
-        if (z > 0.2) {
-          mp.setZ(i, z - ax * 0.55);
-        } else {
-          mp.setZ(i, z * (1.35 - ax * 0.42));
-        }
+        const x = mp.getX(i), z = mp.getZ(i), ax = Math.abs(x);
+        if (z > 0.2) mp.setZ(i, z - ax * 0.55);
+        else mp.setZ(i, z * (1.35 - ax * 0.42));
       }
       mantaGeo.computeVertexNormals();
       const mantaPhases = new Float32Array(MANTA_COUNT);
@@ -2618,7 +2520,7 @@
       const mantaInst = new THREE.InstancedMesh(mantaGeo, createSkyMantaMaterial(), MANTA_COUNT);
       outerWorld.add(mantaInst);
 
-      // Volumetric God-Ray Shafts streaming from Oculus
+      // God Rays
       const godRayMat = createGodRayMaterial();
       const godRayGroup = new THREE.Group();
       const rayPlaneGeo = new THREE.PlaneGeometry(7.2, 16.5, 1, 1);
@@ -2630,7 +2532,7 @@
       }
       outerWorld.add(godRayGroup);
 
-      // Golden Aether Embers spiraling up through the Sanctuary (stays in AR too!)
+      // Golden Embers
       const PARTICLE_COUNT = 420;
       const pPos = new Float32Array(PARTICLE_COUNT * 3);
       const pSeeds = new Float32Array(PARTICLE_COUNT);
@@ -2721,7 +2623,6 @@
     const container = document.getElementById('canvas-wrap');
     const renderer = new THREE.WebGLRenderer({
       antialias: true,
-      alpha: true,
       powerPreference: 'high-performance'
     });
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -2943,7 +2844,7 @@
 
       scene.fog.color.lerp(target.fogColor, k);
       liveMood.fogDensity = THREE.MathUtils.lerp(liveMood.fogDensity, target.fogDensity, k);
-      if (!isAR) scene.fog.density = liveMood.fogDensity;
+      scene.fog.density = liveMood.fogDensity;
 
       liveMood.lanternIntensity = THREE.MathUtils.lerp(liveMood.lanternIntensity, target.lanternIntensity, k);
       world.matLanternGlow.emissiveIntensity = liveMood.lanternIntensity;
@@ -3040,27 +2941,24 @@
     }
 
     // =========================================================================
-    // 7. 360° CONTROLS: GYRO, TOUCH/MOUSE INERTIA, PINCH/WHEEL ZOOM, AUTO-DRIFT
+    // 7. 360° CONTROLS: HARDWARE GYRO + CAMERA OPTICAL-FLOW FALLBACK + TOUCH/MOUSE
     // =========================================================================
     const flyCurve = new THREE.CatmullRomCurve3([
       new THREE.Vector3(0, 2.6, 31.4),
       new THREE.Vector3(0, 2.3, 19.2),
       new THREE.Vector3(7.6, 2.7, 7.6),
-      new THREE.Vector3(16.2, 3.2, 0.2),   // Visits East Telescope Balcony looking out at Pagoda & Waterfalls!
+      new THREE.Vector3(16.2, 3.2, 0.2),
       new THREE.Vector3(8.5, 6.2, -5.2),
-      new THREE.Vector3(0, 8.8, -11.6),   // Elevated North view framing Twin Crystal Mountain & Halo!
+      new THREE.Vector3(0, 8.8, -11.6),
       new THREE.Vector3(-8.5, 5.2, -5.2),
-      new THREE.Vector3(-16.0, 2.9, 0.2), // Visits West Wind-Harp Balcony looking at Wind-Astrolabe Mill!
+      new THREE.Vector3(-16.0, 2.9, 0.2),
       new THREE.Vector3(-7.6, 2.2, 7.6)
     ], true, 'catmullrom', 0.5);
 
     let driftEnabled = true;
     let driftProgress = 0.0;
     const DRIFT_CYCLE_SEC = 96.0;
-
     let isStereo = false;
-    let isAR = false;
-    let arStream = null;
 
     let yaw = 0.0;
     let pitch = 0.04;
@@ -3074,11 +2972,29 @@
     let lastPinchDist = 0;
     let lastUserActionTime = -10;
 
-    let gyroEnabled = false;
+    // Hybrid Motion Mode: 'off' | 'probing' | 'gyro' | 'camera'
+    let motionMode = 'off';
     let gyroAlpha = 0, gyroBeta = 0, gyroGamma = 0;
     let screenOrientRad = 0;
     let gyroHasReading = false;
     let gyroYawOffset = 0;
+    let gyroProbeTimer = null;
+
+    // Camera Optical Flow Tracker (64x48 multi-patch SAD + parabolic sub-pixel refinement)
+    const FLOW_W = 64, FLOW_H = 48;
+    const motionVideo = document.getElementById('motion-video');
+    const motionCanvas = document.createElement('canvas');
+    motionCanvas.width = FLOW_W;
+    motionCanvas.height = FLOW_H;
+    const motionCtx = motionCanvas.getContext('2d', { willReadFrequently: true });
+    const prevLuma = new Uint8Array(FLOW_W * FLOW_H);
+    const currLuma = new Uint8Array(FLOW_W * FLOW_H);
+    let hasPrevLuma = false;
+    let lastMotionVideoTime = -1;
+    let motionStream = null;
+    let camDirSign = 1; // +1 rear camera, -1 front-facing webcam
+    let flowVelYaw = 0;
+    let flowVelPitch = 0;
 
     const _euler = new THREE.Euler();
     const _q0 = new THREE.Quaternion();
@@ -3093,49 +3009,234 @@
     const _focusPos = new THREE.Vector3(0, 3.7, 0);
     const _camWorldPos = new THREE.Vector3();
 
+    function refreshGyroButtonLabel() {
+      const btn = document.getElementById('btn-gyro');
+      const label = btn.querySelector('span');
+      btn.classList.toggle('active', motionMode !== 'off');
+      label.textContent = motionMode === 'camera' ? I18N[currentLang].gyroCam : I18N[currentLang].gyro;
+    }
+
     function onDeviceOrientation(e) {
+      // Reject null or completely dead dummy (0, 0, 0) events from devices without a hardware gyro
       if (e.alpha === null || e.beta === null || e.gamma === null) return;
+      if (Math.abs(e.alpha) + Math.abs(e.beta) + Math.abs(e.gamma) < 0.0001) return;
+
       gyroAlpha = THREE.MathUtils.degToRad(e.alpha);
       gyroBeta = THREE.MathUtils.degToRad(e.beta);
       gyroGamma = THREE.MathUtils.degToRad(e.gamma);
       const orientDeg = window.screen?.orientation?.angle ?? window.orientation ?? 0;
       screenOrientRad = THREE.MathUtils.degToRad(orientDeg);
-      gyroHasReading = true;
+
+      if (!gyroHasReading) {
+        gyroHasReading = true;
+        if (motionMode === 'probing') {
+          clearTimeout(gyroProbeTimer);
+          motionMode = 'gyro';
+          refreshGyroButtonLabel();
+          showToast('gyroActive');
+          recenterView(false);
+        }
+      }
     }
 
-    async function enableGyro() {
-      if (gyroEnabled) return true;
+    async function startCameraMotionFallback() {
+      window.removeEventListener('deviceorientation', onDeviceOrientation, true);
+      gyroHasReading = false;
       try {
-        if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
-          const res = await DeviceOrientationEvent.requestPermission();
-          if (res !== 'granted') {
-            showToast('gyroError');
-            return false;
-          }
-        }
-        if (typeof DeviceOrientationEvent === 'undefined') {
-          showToast('gyroError');
-          return false;
-        }
-        window.addEventListener('deviceorientation', onDeviceOrientation, true);
-        gyroEnabled = true;
-        document.getElementById('btn-gyro').classList.add('active');
-        setTimeout(() => recenterView(false), 120);
+        motionStream = await navigator.mediaDevices.getUserMedia({
+          video: {
+            facingMode: { ideal: 'environment' },
+            width: { ideal: 320 },
+            height: { ideal: 240 }
+          },
+          audio: false
+        });
+        const track = motionStream.getVideoTracks()[0];
+        const settings = track?.getSettings ? track.getSettings() : {};
+        camDirSign = settings.facingMode === 'user' ? -1 : 1;
+
+        motionVideo.srcObject = motionStream;
+        await motionVideo.play();
+
+        hasPrevLuma = false;
+        lastMotionVideoTime = -1;
+        flowVelYaw = 0;
+        flowVelPitch = 0;
+        motionMode = 'camera';
+        refreshGyroButtonLabel();
+        showToast('camMotionActive');
         return true;
       } catch {
-        showToast('gyroError');
+        stopMotionTracking();
+        showToast('camMotionError');
         return false;
       }
     }
 
-    function disableGyro() {
+    function stopMotionTracking() {
+      clearTimeout(gyroProbeTimer);
       window.removeEventListener('deviceorientation', onDeviceOrientation, true);
-      gyroEnabled = false;
+      if (motionStream) {
+        motionStream.getTracks().forEach((t) => t.stop());
+        motionStream = null;
+      }
+      motionVideo.srcObject = null;
+
+      if (motionMode === 'gyro' && gyroHasReading) {
+        _euler.setFromQuaternion(camera.quaternion, 'YXZ');
+        yaw = _euler.y;
+        pitch = _euler.x;
+      }
+
       gyroHasReading = false;
-      document.getElementById('btn-gyro').classList.remove('active');
-      _euler.setFromQuaternion(camera.quaternion, 'YXZ');
-      yaw = _euler.y;
-      pitch = _euler.x;
+      hasPrevLuma = false;
+      flowVelYaw = 0;
+      flowVelPitch = 0;
+      motionMode = 'off';
+      refreshGyroButtonLabel();
+    }
+
+    async function enableMotionTracking() {
+      if (motionMode !== 'off') return true;
+      try {
+        if (typeof DeviceOrientationEvent !== 'undefined' && typeof DeviceOrientationEvent.requestPermission === 'function') {
+          const res = await DeviceOrientationEvent.requestPermission();
+          if (res !== 'granted') {
+            return await startCameraMotionFallback();
+          }
+        }
+        if (typeof DeviceOrientationEvent === 'undefined') {
+          return await startCameraMotionFallback();
+        }
+
+        motionMode = 'probing';
+        gyroHasReading = false;
+        refreshGyroButtonLabel();
+        window.addEventListener('deviceorientation', onDeviceOrientation, true);
+
+        // If no real hardware gyro data arrives within 650ms, seamlessly switch to Camera Optical-Flow Tracking
+        gyroProbeTimer = setTimeout(() => {
+          if (motionMode === 'probing' && !gyroHasReading) {
+            startCameraMotionFallback();
+          }
+        }, 650);
+        return true;
+      } catch {
+        return await startCameraMotionFallback();
+      }
+    }
+
+    function patchSad(bx, by, dx, dy) {
+      let sad = 0;
+      const PR = 4;
+      for (let py = -PR; py <= PR; py++) {
+        const prevRow = (by + py) * FLOW_W;
+        const currRow = (by + py + dy) * FLOW_W;
+        for (let px = -PR; px <= PR; px++) {
+          const diff = prevLuma[prevRow + bx + px] - currLuma[currRow + bx + px + dx];
+          sad += diff < 0 ? -diff : diff;
+        }
+      }
+      return sad;
+    }
+
+    function processCameraMotion(dt) {
+      if (motionMode !== 'camera' || motionVideo.readyState < 2) return;
+      if (motionVideo.currentTime === lastMotionVideoTime) return;
+      lastMotionVideoTime = motionVideo.currentTime;
+
+      motionCtx.drawImage(motionVideo, 0, 0, FLOW_W, FLOW_H);
+      const rgba = motionCtx.getImageData(0, 0, FLOW_W, FLOW_H).data;
+      for (let i = 0, p = 0; i < FLOW_W * FLOW_H; i++, p += 4) {
+        currLuma[i] = (rgba[p] * 77 + rgba[p + 1] * 150 + rgba[p + 2] * 29) >> 8;
+      }
+
+      if (!hasPrevLuma) {
+        prevLuma.set(currLuma);
+        hasPrevLuma = true;
+        return;
+      }
+
+      const anchorsX = [16, 32, 48];
+      const anchorsY = [12, 24, 36];
+      const dxResults = [];
+      const dyResults = [];
+
+      for (let ay = 0; ay < 3; ay++) {
+        const by = anchorsY[ay];
+        for (let ax = 0; ax < 3; ax++) {
+          const bx = anchorsX[ax];
+
+          // Reject low-texture / pitch-black patches so flat walls don't add noise
+          let contrast = 0;
+          for (let py = -3; py <= 3; py++) {
+            const row = (by + py) * FLOW_W;
+            for (let px = -3; px <= 3; px++) {
+              const c = prevLuma[row + bx + px];
+              const d1 = c - prevLuma[row + bx + px + 1];
+              const d2 = c - prevLuma[row + FLOW_W + bx + px];
+              contrast += (d1 < 0 ? -d1 : d1) + (d2 < 0 ? -d2 : d2);
+            }
+          }
+          if (contrast < 160) continue;
+
+          // Coarse search (step 2) over [-8..+8] x [-6..+6]
+          let bestDx = 0, bestDy = 0, bestSad = 1e9;
+          for (let dy = -6; dy <= 6; dy += 2) {
+            for (let dx = -8; dx <= 8; dx += 2) {
+              const s = patchSad(bx, by, dx, dy);
+              if (s < bestSad) { bestSad = s; bestDx = dx; bestDy = dy; }
+            }
+          }
+
+          // Fine search (-1..+1 around coarse winner)
+          let fineDx = bestDx, fineDy = bestDy, fineSad = bestSad;
+          for (let dy = Math.max(-6, bestDy - 1); dy <= Math.min(6, bestDy + 1); dy++) {
+            for (let dx = Math.max(-8, bestDx - 1); dx <= Math.min(8, bestDx + 1); dx++) {
+              const s = patchSad(bx, by, dx, dy);
+              if (s < fineSad) { fineSad = s; fineDx = dx; fineDy = dy; }
+            }
+          }
+
+          // Sub-pixel parabolic interpolation
+          let subX = 0, subY = 0;
+          if (fineDx > -8 && fineDx < 8) {
+            const sL = patchSad(bx, by, fineDx - 1, fineDy);
+            const sR = patchSad(bx, by, fineDx + 1, fineDy);
+            const denom = sL - 2 * fineSad + sR;
+            if (denom > 1) subX = THREE.MathUtils.clamp(0.5 * (sL - sR) / denom, -0.5, 0.5);
+          }
+          if (fineDy > -6 && fineDy < 6) {
+            const sU = patchSad(bx, by, fineDx, fineDy - 1);
+            const sD = patchSad(bx, by, fineDx, fineDy + 1);
+            const denom = sU - 2 * fineSad + sD;
+            if (denom > 1) subY = THREE.MathUtils.clamp(0.5 * (sU - sD) / denom, -0.5, 0.5);
+          }
+
+          dxResults.push(fineDx + subX);
+          dyResults.push(fineDy + subY);
+        }
+      }
+
+      prevLuma.set(currLuma);
+
+      if (dxResults.length >= 2) {
+        dxResults.sort((a, b) => a - b);
+        dyResults.sort((a, b) => a - b);
+        const mid = Math.floor(dxResults.length * 0.5);
+        const medDx = dxResults[mid];
+        const medDy = dyResults[mid];
+
+        if (Math.hypot(medDx, medDy) > 0.14) {
+          const fovScale = camera.fov / 62;
+          const stepYaw = medDx * 0.0185 * camDirSign * fovScale;
+          const stepPitch = medDy * 0.0175 * fovScale;
+          // Convert instantaneous frame shift into smooth angular velocity
+          flowVelYaw = THREE.MathUtils.lerp(flowVelYaw, stepYaw / Math.max(dt, 0.016), 0.55);
+          flowVelPitch = THREE.MathUtils.lerp(flowVelPitch, stepPitch / Math.max(dt, 0.016), 0.55);
+          lastUserActionTime = performance.now() * 0.001;
+        }
+      }
     }
 
     function computeDeviceQuaternion(outQuat) {
@@ -3149,13 +3250,12 @@
     }
 
     function recenterView(announce = true) {
-      const targetFocus = isAR ? new THREE.Vector3(0, 0.25, 0) : _focusPos;
-      const dirToCenter = targetFocus.clone().sub(cameraRig.position);
+      const dirToCenter = _focusPos.clone().sub(cameraRig.position);
       const desiredYaw = Math.atan2(-dirToCenter.x, -dirToCenter.z);
       const horiz = Math.hypot(dirToCenter.x, dirToCenter.z);
       const desiredPitch = Math.atan2(dirToCenter.y, horiz);
 
-      if (gyroEnabled && gyroHasReading) {
+      if (motionMode === 'gyro' && gyroHasReading) {
         computeDeviceQuaternion(_q0);
         _lookDir.set(0, 0, -1).applyQuaternion(_q0);
         const currentDeviceYaw = Math.atan2(-_lookDir.x, -_lookDir.z);
@@ -3165,6 +3265,8 @@
         pitch = THREE.MathUtils.clamp(desiredPitch, -1.35, 1.35);
         velYaw = 0;
         velPitch = 0;
+        flowVelYaw = 0;
+        flowVelPitch = 0;
       }
       if (announce) showToast('recentered');
     }
@@ -3208,7 +3310,7 @@
       lastY = e.clientY;
 
       const sens = 0.0032 * (camera.fov / 62);
-      if (gyroEnabled) {
+      if (motionMode === 'gyro' && gyroHasReading) {
         gyroYawOffset += dx * sens;
       } else {
         velYaw = dx * sens;
@@ -3233,7 +3335,7 @@
     }, { passive: false });
 
     // =========================================================================
-    // 8. HUD AUTO-HIDE, VR STEREO & AR CAMERA PASS-THROUGH TOGGLES
+    // 8. HUD AUTO-HIDE & CARDBOARD VR STEREO TOGGLE
     // =========================================================================
     const hudRoot = document.getElementById('hud-root');
     const vrExitWrap = document.getElementById('vr-exit-wrap');
@@ -3259,83 +3361,15 @@
       document.getElementById('btn-vr').classList.toggle('active', isStereo);
 
       if (isStereo) {
-        if (isAR) await toggleAR(true);
         renderPass.enabled = false;
         stereoPass.enabled = true;
-        if (!gyroEnabled) await enableGyro();
+        if (motionMode === 'off') await enableMotionTracking();
         markActivity();
       } else {
         renderPass.enabled = true;
         stereoPass.enabled = false;
         markActivity();
       }
-    }
-
-    async function toggleAR(forceOff = false) {
-      const nextAR = forceOff ? false : !isAR;
-      const videoEl = document.getElementById('ar-video');
-      const arBtn = document.getElementById('btn-ar');
-
-      if (nextAR) {
-        if (isStereo) await toggleVR(true);
-        try {
-          arStream = await navigator.mediaDevices.getUserMedia({
-            video: { facingMode: { ideal: 'environment' } },
-            audio: false
-          });
-          videoEl.srcObject = arStream;
-          await videoEl.play();
-
-          isAR = true;
-          document.body.classList.add('ar-active');
-          arBtn.classList.add('active');
-
-          world.outerWorld.visible = false;
-          scene.fog.density = 0.0;
-          renderer.setClearColor(0x000000, 0);
-
-          world.heroSanctuary.scale.setScalar(0.105);
-          world.heroSanctuary.position.set(0, -0.35, 0);
-          cameraRig.position.set(0, 0.85, 4.7);
-          driftEnabled = false;
-          document.getElementById('btn-drift').classList.remove('active');
-
-          sunLight.shadow.camera.left = -5.5;
-          sunLight.shadow.camera.right = 5.5;
-          sunLight.shadow.camera.top = 5.5;
-          sunLight.shadow.camera.bottom = -5.5;
-          sunLight.shadow.camera.updateProjectionMatrix();
-
-          if (!gyroEnabled) enableGyro();
-          recenterView(false);
-        } catch {
-          showToast('arError');
-        }
-      } else {
-        isAR = false;
-        document.body.classList.remove('ar-active');
-        arBtn.classList.remove('active');
-
-        if (arStream) {
-          arStream.getTracks().forEach((t) => t.stop());
-          arStream = null;
-        }
-        videoEl.srcObject = null;
-
-        world.outerWorld.visible = true;
-        scene.fog.density = liveMood.fogDensity;
-        renderer.setClearColor(0x05070b, 1);
-
-        world.heroSanctuary.scale.setScalar(1);
-        world.heroSanctuary.position.set(0, 0, 0);
-
-        sunLight.shadow.camera.left = -28;
-        sunLight.shadow.camera.right = 28;
-        sunLight.shadow.camera.top = 28;
-        sunLight.shadow.camera.bottom = -28;
-        sunLight.shadow.camera.updateProjectionMatrix();
-      }
-      markActivity();
     }
 
     document.getElementById('btn-lang').addEventListener('click', () => {
@@ -3353,14 +3387,13 @@
     });
 
     document.getElementById('btn-drift').addEventListener('click', (e) => {
-      if (isAR) return;
       driftEnabled = !driftEnabled;
       e.currentTarget.classList.toggle('active', driftEnabled);
       markActivity();
     });
 
     document.getElementById('btn-gyro').addEventListener('click', () => {
-      if (gyroEnabled) disableGyro(); else enableGyro();
+      if (motionMode !== 'off') stopMotionTracking(); else enableMotionTracking();
       markActivity();
     });
 
@@ -3371,7 +3404,6 @@
 
     document.getElementById('btn-vr').addEventListener('click', () => toggleVR(false));
     document.getElementById('btn-vr-exit').addEventListener('click', () => toggleVR(true));
-    document.getElementById('btn-ar').addEventListener('click', () => toggleAR(false));
     document.getElementById('btn-audio').addEventListener('click', () => {
       toggleAudio();
       markActivity();
@@ -3430,92 +3462,95 @@
         ch.mesh.rotation.z = Math.sin(elapsed * 1.9 + ch.phase) * 0.05;
       });
 
-      // 2. Living 360° Horizon World (Floating Islands, Wind-Mill, Sky-Ships, Mantas, Shards, Cloud Wisps)
-      if (world.outerWorld.visible) {
-        // Gentle floating bob of Horizon Landmarks
-        world.eastIsland.position.y = 2.5 + Math.sin(elapsed * 0.35) * 0.55;
-        world.westIsland.position.y = 4.0 + Math.sin(elapsed * 0.31 + 1.4) * 0.6;
-        world.windWheel.rotation.x += dt * 0.28;
+      // 2. Living 360° Horizon Archipelago
+      world.eastIsland.position.y = 2.5 + Math.sin(elapsed * 0.35) * 0.55;
+      world.westIsland.position.y = 4.0 + Math.sin(elapsed * 0.31 + 1.4) * 0.6;
+      world.windWheel.rotation.x += dt * 0.28;
 
-        world.northMountain.position.y = 6.0 + Math.sin(elapsed * 0.25 + 2.2) * 0.7;
-        world.northHalo.rotation.z += dt * 0.06;
-        world.northInnerHalo.rotation.z -= dt * 0.11;
+      world.northMountain.position.y = 6.0 + Math.sin(elapsed * 0.25 + 2.2) * 0.7;
+      world.northHalo.rotation.z += dt * 0.06;
+      world.northInnerHalo.rotation.z -= dt * 0.11;
 
-        world.southCitadel.position.y = 3.0 + Math.sin(elapsed * 0.29 + 3.5) * 0.5;
-        world.beaconOrb.rotation.y += dt * 0.45;
-        world.beaconRing.rotation.y -= dt * 0.22;
+      world.southCitadel.position.y = 3.0 + Math.sin(elapsed * 0.29 + 3.5) * 0.5;
+      world.beaconOrb.rotation.y += dt * 0.45;
+      world.beaconRing.rotation.y -= dt * 0.22;
 
-        // Orbiting Floating Rock Shards
-        for (let i = 0; i < world.shardData.length; i++) {
-          const s = world.shardData[i];
-          const a = s.angle + elapsed * 0.012;
-          _animDummy.position.set(
-            Math.cos(a) * s.radius,
-            s.baseY + Math.sin(elapsed * s.bobFreq + s.angle) * s.bobAmp,
-            Math.sin(a) * s.radius
-          );
-          _animDummy.rotation.set(0, s.rotY + elapsed * 0.05, 0);
-          _animDummy.scale.setScalar(s.scale);
-          _animDummy.updateMatrix();
-          world.shardInst.setMatrixAt(i, _animDummy.matrix);
-        }
-        world.shardInst.instanceMatrix.needsUpdate = true;
-
-        // Mid-Air Drifting Volumetric Cloud Puffs facing outward toward Sanctuary
-        for (let i = 0; i < world.wispData.length; i++) {
-          const w = world.wispData[i];
-          const a = w.angle + elapsed * w.speed;
-          const wx = Math.cos(a) * w.radius;
-          const wz = Math.sin(a) * w.radius;
-          _animDummy.position.set(wx, w.y + Math.sin(elapsed * 0.3 + i) * 0.6, wz);
-          _animDummy.rotation.set(0, -a + Math.PI * 0.5, 0);
-          _animDummy.scale.setScalar(w.scale);
-          _animDummy.updateMatrix();
-          world.cloudWispInst.setMatrixAt(i, _animDummy.matrix);
-        }
-        world.cloudWispInst.instanceMatrix.needsUpdate = true;
-
-        // Sailing Solar-Sail Sky-Galleons
-        world.skyShips.forEach((sh) => {
-          const ang = elapsed * sh.speed + sh.phase;
-          const sx = Math.cos(ang) * sh.radius;
-          const sz = Math.sin(ang) * sh.radius;
-          const sy = sh.height + Math.sin(elapsed * 0.55 + sh.phase) * 0.85;
-          sh.group.position.set(sx, sy, sz);
-          const dirSign = sh.speed >= 0 ? 1 : -1;
-          sh.group.rotation.y = -ang + (dirSign > 0 ? 0 : Math.PI);
-          sh.group.rotation.z = Math.sin(elapsed * 0.8 + sh.phase) * 0.06;
-          sh.group.rotation.x = Math.cos(elapsed * 0.6 + sh.phase) * 0.04;
-        });
-
-        // Undulating Giant Sky-Mantas
-        for (let i = 0; i < world.mantaData.length; i++) {
-          const m = world.mantaData[i];
-          const ang = elapsed * m.speed + m.phase;
-          const mx = Math.cos(ang) * m.radius;
-          const mz = Math.sin(ang) * m.radius;
-          const my = m.height + Math.sin(elapsed * 0.6 + m.phase) * 1.1;
-          _animDummy.position.set(mx, my, mz);
-          _animDummy.rotation.set(0, -ang + (m.speed >= 0 ? 0 : Math.PI), 0);
-          _animDummy.scale.setScalar(m.scale);
-          _animDummy.updateMatrix();
-          world.mantaInst.setMatrixAt(i, _animDummy.matrix);
-        }
-        world.mantaInst.instanceMatrix.needsUpdate = true;
+      for (let i = 0; i < world.shardData.length; i++) {
+        const s = world.shardData[i];
+        const a = s.angle + elapsed * 0.012;
+        _animDummy.position.set(
+          Math.cos(a) * s.radius,
+          s.baseY + Math.sin(elapsed * s.bobFreq + s.angle) * s.bobAmp,
+          Math.sin(a) * s.radius
+        );
+        _animDummy.rotation.set(0, s.rotY + elapsed * 0.05, 0);
+        _animDummy.scale.setScalar(s.scale);
+        _animDummy.updateMatrix();
+        world.shardInst.setMatrixAt(i, _animDummy.matrix);
       }
+      world.shardInst.instanceMatrix.needsUpdate = true;
+
+      for (let i = 0; i < world.wispData.length; i++) {
+        const w = world.wispData[i];
+        const a = w.angle + elapsed * w.speed;
+        const wx = Math.cos(a) * w.radius;
+        const wz = Math.sin(a) * w.radius;
+        _animDummy.position.set(wx, w.y + Math.sin(elapsed * 0.3 + i) * 0.6, wz);
+        _animDummy.rotation.set(0, -a + Math.PI * 0.5, 0);
+        _animDummy.scale.setScalar(w.scale);
+        _animDummy.updateMatrix();
+        world.cloudWispInst.setMatrixAt(i, _animDummy.matrix);
+      }
+      world.cloudWispInst.instanceMatrix.needsUpdate = true;
+
+      world.skyShips.forEach((sh) => {
+        const ang = elapsed * sh.speed + sh.phase;
+        const sx = Math.cos(ang) * sh.radius;
+        const sz = Math.sin(ang) * sh.radius;
+        const sy = sh.height + Math.sin(elapsed * 0.55 + sh.phase) * 0.85;
+        sh.group.position.set(sx, sy, sz);
+        const dirSign = sh.speed >= 0 ? 1 : -1;
+        sh.group.rotation.y = -ang + (dirSign > 0 ? 0 : Math.PI);
+        sh.group.rotation.z = Math.sin(elapsed * 0.8 + sh.phase) * 0.06;
+        sh.group.rotation.x = Math.cos(elapsed * 0.6 + sh.phase) * 0.04;
+      });
+
+      for (let i = 0; i < world.mantaData.length; i++) {
+        const m = world.mantaData[i];
+        const ang = elapsed * m.speed + m.phase;
+        const mx = Math.cos(ang) * m.radius;
+        const mz = Math.sin(ang) * m.radius;
+        const my = m.height + Math.sin(elapsed * 0.6 + m.phase) * 1.1;
+        _animDummy.position.set(mx, my, mz);
+        _animDummy.rotation.set(0, -ang + (m.speed >= 0 ? 0 : Math.PI), 0);
+        _animDummy.scale.setScalar(m.scale);
+        _animDummy.updateMatrix();
+        world.mantaInst.setMatrixAt(i, _animDummy.matrix);
+      }
+      world.mantaInst.instanceMatrix.needsUpdate = true;
 
       // 3. Smooth Flythrough Camera Path
-      if (driftEnabled && !isAR) {
+      if (driftEnabled) {
         driftProgress = (driftProgress + dt / DRIFT_CYCLE_SEC) % 1.0;
         flyCurve.getPointAt(driftProgress, _driftTargetPos);
         cameraRig.position.lerp(_driftTargetPos, 1 - Math.exp(-dt * 2.4));
       }
 
-      // 4. 360° Look Orientation
+      // 4. Camera Optical-Flow Update (when in camera-motion fallback mode)
+      if (motionMode === 'camera') {
+        processCameraMotion(dt);
+        yaw += flowVelYaw * dt;
+        pitch = THREE.MathUtils.clamp(pitch + flowVelPitch * dt, -1.42, 1.42);
+        const flowDamp = Math.exp(-dt * 8.5);
+        flowVelYaw *= flowDamp;
+        flowVelPitch *= flowDamp;
+      }
+
+      // 5. 360° Look Orientation (Hardware Gyro OR Camera-Flow / Touch-Mouse Inertia)
       const nowSec = performance.now() * 0.001;
       const userIdle = (nowSec - lastUserActionTime) > 3.2 && !isDragging;
 
-      if (gyroEnabled && gyroHasReading) {
+      if (motionMode === 'gyro' && gyroHasReading) {
         computeDeviceQuaternion(_q0);
         if (_q0.angleTo(_prevGyroQuat) > 0.014) lastUserActionTime = nowSec;
         _prevGyroQuat.copy(_q0);
@@ -3530,8 +3565,7 @@
           yaw += velYaw;
           pitch = THREE.MathUtils.clamp(pitch + velPitch, -1.42, 1.42);
 
-          // Cinematic auto-pan blends sanctuary center + forward path tangent so user naturally sees both center & horizon vistas
-          if (driftEnabled && !isAR && userIdle) {
+          if (driftEnabled && motionMode !== 'camera' && userIdle) {
             const toCenter = _focusPos.clone().sub(cameraRig.position).normalize();
             flyCurve.getTangentAt(driftProgress, _driftTangent).normalize();
             const blendDir = toCenter.multiplyScalar(0.68).add(_driftTangent.multiplyScalar(0.32)).normalize();
@@ -3558,11 +3592,7 @@
       camera.getWorldPosition(_camWorldPos);
       world.skyDome.position.copy(_camWorldPos);
 
-      if (isAR) {
-        renderer.render(scene, camera);
-      } else {
-        composer.render();
-      }
+      composer.render();
     }
 
     animate();
